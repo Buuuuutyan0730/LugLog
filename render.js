@@ -1,9 +1,9 @@
 // 描画担当。game.js が作った状態を読んで描くだけで、状態は書き換えない。
 
-import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129114243';
-import { makeForms } from './forms.js?v=20261129114243';
-import { CONFIG } from './config.js?v=20261129114243';
-import { drawComet } from './events.js?v=20261129114243';
+import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129124030';
+import { makeForms } from './forms.js?v=20261129124030';
+import { CONFIG } from './config.js?v=20261129124030';
+import { drawComet } from './events.js?v=20261129124030';
 const SK_DOOM = CONFIG.skill.doom.time;   // 死の宣告：倒れるまでの秒数（印の輪の減り方）
 
 function particleColor(pt, alpha = 1) {
@@ -2195,6 +2195,32 @@ export function createRenderer(canvas, view) {
     ctx.restore();
   }
 
+  // 次の波の敵：薄い姿でだんだん浮かび上がってくる（満ちきると、はじけて実体になる）
+  function drawWaveMarks(state, t) {
+    const L = state.waveMarks;
+    if (!L || !L.length) return;
+    for (const w of L) {
+      const k = 1 - w.t / w.max;   // 0→1
+      ctx.save();
+      ctx.globalAlpha = 0.08 + 0.5 * k * k;
+      drawEnemies({ ...state, enemies: w.ents, fakes: null }, t, 'rest');
+      ctx.restore();
+    }
+  }
+  // 現れたばかりの敵：白く光って、だんだん元の色に
+  function drawAppear(state) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const e of state.enemies) {
+      if (!(e.appearT > 0)) continue;
+      const k = e.appearT / (e.appearMax || 0.35);
+      ctx.globalAlpha = 0.9 * k;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * (1 + 0.15 * k), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawRings(state) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -2913,9 +2939,11 @@ export function createRenderer(canvas, view) {
     drawShieldSats(state, t);
     drawGravity(state, t);
     drawFires(state, t);
+    drawWaveMarks(state, t);
     drawPickups(state, t);
     drawShots(state);
     drawEnemies(state, t, 'rest');
+    drawAppear(state);
     drawGhosts(state, t);
     drawLasers(state);
     drawPillars(state, t);

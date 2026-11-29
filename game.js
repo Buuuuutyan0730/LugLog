@@ -1,11 +1,11 @@
 // ゲームの計算・動き担当。画面（canvas や HTML）には一切触れない。
 // 計算は 1秒に60回の一定の刻みで進める（分身の再現がズレないようにするため）
 
-import { CONFIG } from './config.js?v=20261129114243';
-import { spawnPop, stepParticle } from './pops.js?v=20261129114243';
-import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129114243';
-import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129114243';
-import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129114243';
+import { CONFIG } from './config.js?v=20261129124030';
+import { spawnPop, stepParticle } from './pops.js?v=20261129124030';
+import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129124030';
+import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129124030';
+import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129124030';
 
 export const DT = 1 / 60;
 const T = CONFIG.tuning;
@@ -113,6 +113,7 @@ export function createGame() {
       fading: [],            // ラストスタンドで戦い続けている、押し出された分身
       splits: [],            // 分裂で生まれた小さな分身（軌跡の総量は使わず、時間で消える）
       lasers: [],            // レーザーの光（描画用）
+      waveMarks: [],         // 次の波の敵が現れる場所の予告の印
       pillars: [],           // 天の光の柱
       traps: [],             // 罠の道の罠（光の罠・マキビシ・地雷）
       fires: [], embers: [], firePillars: [],   // 炎の道（燃える軌跡・火の海／火の粉／火柱）
@@ -2571,7 +2572,7 @@ export function createGame() {
     return { kind, tier, scale, hp: ET[kind].hp * tier * (ET[kind].group || 1) * scale / PH.crowd };   // crowd：1体を弱くして、その分たくさん出す
   }
 
-  function spawnEnemy(next, elite = false) {
+  function spawnEnemy(next, elite = false, at = null) {
     const t = ET[next.kind];
     let one = next.hp / (t.group || 1);   // 1体の体力
     // 大きさは、体力の倍率（後半の伸び）をかける前の体力で決める（後半でも見た目の大きさは変わらない）
@@ -2593,6 +2594,7 @@ export function createGame() {
     else if (side === 1) { x = W + m; y = rand(0, H); }
     else if (side === 2) { x = rand(0, W); y = H + m; }
     else { x = -m; y = rand(0, H); }
+    if (at) { x = at.x; y = at.y; }   // 波：決めた場所（画面の中）に出す
 
     // 群れは、小さいものが固まって出る（同じ向きから、少しずつ散らばって）
     seeKind(next.kind);
@@ -2969,7 +2971,54 @@ export function createGame() {
     return k;
   }
 
+  // 次の波：上限（capOf）ぶんの敵を選び、画面の中のランダムな場所に予告の印を出す（印が消えると、そこに現れる）
+  const WV = PH.wave;
+  function wavePos(list) {
+    const W = s.world.w, H = s.world.h, z = s.zoom, m = WV.margin * z, p = s.player;
+    let best = null, bestD = -1;
+    for (let i = 0; i < 24; i++) {
+      const x = rand(m, W - m), y = rand(Math.max(m, WV.top * z), H - m);
+      let d = Math.hypot(x - p.x, y - p.y) / (WV.safe * z);   // 本体からの離れ具合（1以上ならよい）
+      for (const o of list) d = Math.min(d, Math.hypot(x - o.x, y - o.y) / (WV.apart * z));   // ほかの印との間
+      if (d >= 1) return { x, y };
+      if (d > bestD) { bestD = d; best = { x, y }; }
+    }
+    return best;
+  }
+  function startWave() {
+    const lim = capOf(s.phase);
+    let units = 0;
+    do {
+      const next = s.nextEnemy || pickNextEnemy();
+      s.nextEnemy = pickNextEnemy();
+      const pos = wavePos(s.waveMarks);
+      // 敵は先に作っておき、現れるまでは s.enemies に入れない（薄い姿として描くだけ。当たらない・動かない）
+      const before = s.enemies.length;
+      spawnEnemy(next, false, pos);
+      const ents = s.enemies.splice(before);
+      s.waveMarks.push({ x: pos.x, y: pos.y, ents, t: WV.warn, max: WV.warn });
+      units += unitsOf(next.kind) * ((ET[next.kind] && ET[next.kind].group) || 1);
+    } while (units < lim - 0.01);
+  }
+  // 全部の印が同時に満ち、同時にはじけて現れる
+  function updateWaveMarks() {
+    if (!s.waveMarks.length || s.timeStop > 0) return;
+    for (const w of s.waveMarks) {
+      w.t -= DT;
+      if (w.t > 0) continue;
+      for (const e of w.ents) {
+        e.stunT = Math.max(e.stunT || 0, WV.appear); e.appearT = e.appearMax = WV.appear;
+        s.enemies.push(e);
+        flash(e.x, e.y, e.r * 3, 0.16, 'white');
+        ring(e.x, e.y, e.r * 0.6, e.r * 3 + 22, 0.32, 'enemy', 0, 2.5);
+        sparks(e.x, e.y, 'white', Math.round(8 + e.r * 0.5), 380 + e.r * 5);
+      }
+    }
+    s.waveMarks = s.waveMarks.filter((w) => w.t > 0);
+  }
+
   function updateEnemies() {
+    updateWaveMarks();
     // 画面の敵の数の上限と、そこまで埋まる速さで出す（flowOf・capOf）
     const frozen = s.timeStop > 0;
     if (frozen || s.tuto) { /* 時間停止中は敵が出てこない／チュートリアルでは決まった数だけ出す */ }
@@ -2979,19 +3028,8 @@ export function createGame() {
       else if (s.mods && s.mods.hoard && s.mods.hoard.t > 0) { /* 宝の山の間は、ふつうの敵は出ない */ }
       else {
         maybeSpawnElite();
-        // 画面の敵が上限より少ないあいだ、1秒に flowOf 体ずつ出す（上限の半分を切ったら速める）
-        const lim = capOf(s.phase), alive = crowdNow();
-        const boost = alive < lim * PH.refill.under ? PH.refill.mul : 1;
-        s.spawnPool += flowOf(s.phase) * boost * T.enemyRate.value * DT;
-        let room = lim - alive;
-        while (s.spawnPool >= 1 && room > 0) {
-          const next = s.nextEnemy || pickNextEnemy();
-          s.spawnPool -= 1;
-          spawnEnemy(next);
-          room -= unitsOf(next.kind) * ((ET[next.kind] && ET[next.kind].group) || 1);
-          s.nextEnemy = pickNextEnemy();
-        }
-        if (room <= 0) s.spawnPool = Math.min(s.spawnPool, 1);   // 上限のあいだに出す予定だった分は捨てる（空いたときにまとめて湧かない）
+        // 波：ふつうの敵が全滅して、予告も出ていなければ、次の波の予告を出す
+        if (!s.waveMarks.length && crowdNow() <= 0) startWave();
       }
     }
 
@@ -3009,6 +3047,7 @@ export function createGame() {
       think(e);
       // 足止め：止まっている／スロウフィールド：遅くなっている
       if (e.stunT > 0) e.stunT -= DT;
+      if (e.appearT > 0) e.appearT -= DT;
       if (e.trapSlowT > 0) e.trapSlowT -= DT;
       const slow = aweSlow(e) * iceSlow(e) * (e.stunT > 0 ? 0 : 1) * (e.trapSlowT > 0 ? SK.trap.slow : 1) * (e.boss && e.inPullT > 0 ? 1 - SK.pull.bossSlow : 1);   // 引力：ボスは引き寄せられない代わりに遅くなる
       if (e.chest) { e.vx = 0; e.vy = 0; }   // 宝の山の宝箱は動かない
@@ -3490,6 +3529,7 @@ export function createGame() {
     s.fading = [];
     s.splits = [];
     s.lasers = [];
+    s.waveMarks = [];
     s.pillars = [];
     s.heavenT = 0;
     s.big = null;
