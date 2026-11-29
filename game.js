@@ -1,11 +1,11 @@
 // ゲームの計算・動き担当。画面（canvas や HTML）には一切触れない。
 // 計算は 1秒に60回の一定の刻みで進める（分身の再現がズレないようにするため）
 
-import { CONFIG } from './config.js?v=20261129130713';
-import { spawnPop, stepParticle } from './pops.js?v=20261129130713';
-import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129130713';
-import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129130713';
-import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129130713';
+import { CONFIG } from './config.js?v=20261129131218';
+import { spawnPop, stepParticle } from './pops.js?v=20261129131218';
+import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129131218';
+import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129131218';
+import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129131218';
 
 export const DT = 1 / 60;
 const T = CONFIG.tuning;
@@ -2591,7 +2591,7 @@ export function createGame() {
     let r = radiusOf((one * (elite ? cr : 1)) / sc) * (t.sizeMul || 1);
     // 中ボス：1体だけ、体力が多く、少し大きい（大きさは今まで通り）。ふつうの敵だけ enemySize 倍
     // 中ボスの体力は、次に出てくるボスの体力の eliteCap 倍まで（後半でも、中ボスがボスより強くならないように）
-    if (elite) { r *= CONFIG.elite.size; one = Math.min(one * cr * CONFIG.elite.hp, bossHpOf(Math.ceil(s.phase / BOSS.every)) * BOSS.eliteCap); } else r *= CONFIG.enemySize;
+    if (elite) { r = Math.min(r * CONFIG.elite.size, CONFIG.elite.maxR); one = Math.min(one * cr * CONFIG.elite.hp, bossHpOf(Math.ceil(s.phase / BOSS.every)) * BOSS.eliteCap); } else r *= CONFIG.enemySize;
     r *= s.zoom;   // ステージが広がっても、画面の上での大きさは変わらない（本体・分身・ボスと同じ）
     const W = s.world.w, H = s.world.h;
     const m = r + 12;
@@ -2670,12 +2670,14 @@ export function createGame() {
     if (e.eliteT0 != null && s.eliteLog.secs.length < 200) s.eliteLog.secs.push(Math.round(s.time - e.eliteT0));
     const EL = CONFIG.elite, B0 = e.burstOf;
     const n = Math.round(rand(EL.burst[0], EL.burst[1]));
+    // ふつうの大きさ（大きさの段階1）の同じ種類の敵に分かれる
+    const g = ET[B0.kind].group || 1, hp1 = ET[B0.kind].hp * B0.scale / PH.crowd;
     for (let i = 0; i < n; i++) {
-      spawnEnemy({ kind: B0.kind, tier: B0.tier, hp: B0.hp * (ET[B0.kind].group || 1), scale: B0.scale });
+      spawnEnemy({ kind: B0.kind, tier: 1, hp: hp1 * g, scale: B0.scale });
       // 群れの種類でも1体ずつ出す（spawnEnemy が足した分を、1体だけ残す）
-      const add = s.enemies.splice(s.enemies.length - (ET[B0.kind].group || 1));
+      const add = s.enemies.splice(s.enemies.length - g);
       const one = add[0];
-      one.hp = one.maxHp = B0.hp; one.x = e.x; one.y = e.y;
+      one.hp = one.maxHp = hp1; one.x = e.x; one.y = e.y;
       const a = (i / n) * Math.PI * 2 + rand(-0.3, 0.3);
       one.kbx = Math.cos(a) * 260 * s.zoom; one.kby = Math.sin(a) * 260 * s.zoom;
       s.enemies.push(one);

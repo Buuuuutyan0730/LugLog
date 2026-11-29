@@ -202,7 +202,7 @@ export const CONFIG = {
     { from: 18, fixed: { drift: 33, chaser: 27, tank: 15, shooter: 7, swarm: 5, dasher: 5, shield: 5, thief: 3 } },
     { from: 23, fixed: { drift: 30, chaser: 27, tank: 15, shooter: 6, swarm: 5, dasher: 5, shield: 5, thief: 2, bomber: 5 } },
   ],
-  elite: { from: 12, at: 0.5, hp: 6.4, size: 1.5, shards: 5, burst: [5, 6], skip: ['thief', 'bomber', 'drift', 'swarm'] },
+  elite: { from: 12, at: 0.5, hp: 6.4, size: 1.5, maxR: 28, shards: 5, burst: [3, 3], skip: ['thief', 'bomber', 'drift', 'swarm'] },   // maxR：中ボスの大きさ（半径）の上限（大きい重量などがボスより大きくならないように）／burst：倒れたとき、ふつうの大きさの同じ敵に分かれる数
   boss: {
     every: 10,
     order: ['core', 'hunter', 'twin', 'clock', 'shade', 'comet', 'mirage', 'eclipse', 'abyss', 'shuhitsu'],   // 6〜10体目は見た目だけ（ready に入るまで、ふつうのフェーズのまま）
