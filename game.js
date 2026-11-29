@@ -1,11 +1,11 @@
 // ゲームの計算・動き担当。画面（canvas や HTML）には一切触れない。
 // 計算は 1秒に60回の一定の刻みで進める（分身の再現がズレないようにするため）
 
-import { CONFIG } from './config.js?v=20261129131828';
-import { spawnPop, stepParticle } from './pops.js?v=20261129131828';
-import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129131828';
-import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129131828';
-import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129131828';
+import { CONFIG } from './config.js?v=20261129132131';
+import { spawnPop, stepParticle } from './pops.js?v=20261129132131';
+import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129132131';
+import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129132131';
+import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129132131';
 
 export const DT = 1 / 60;
 const T = CONFIG.tuning;
@@ -789,16 +789,22 @@ export function createGame() {
     if (!skLv('thunder')) return;
     // 雷の線：近い分身どうし（雷網：全部の分身どうし）。分身が1体だけなら本体と
     const gs = s.ghosts.slice(-SK.thunder.maxGhosts);
+    s.linksStrong = null;
     if (gs.length === 1) s.links.push([s.player, gs[0]]);
-    else if (s.st.evo.thunder) { for (let i = 0; i < gs.length; i++) for (let j = i + 1; j < gs.length; j++) s.links.push([gs[i], gs[j]]); }
     else {
-      const seen = new Set();
+      // 近い分身どうし（いつも、はっきりした雷で描く）
+      const near = [], seen = new Set();
       gs.forEach((a, i) => {
         let bj = -1, bd = Infinity;
         gs.forEach((b, j) => { if (j === i) return; const d = Math.hypot(a.x - b.x, a.y - b.y); if (d < bd) { bd = d; bj = j; } });
         const key = Math.min(i, bj) + '-' + Math.max(i, bj);
-        if (bj >= 0 && !seen.has(key)) { seen.add(key); s.links.push([a, gs[bj]]); }
+        if (bj >= 0 && !seen.has(key)) { seen.add(key); near.push([a, gs[bj]]); }
       });
+      if (s.st.evo.thunder) {
+        // 雷網：当たり（ダメージ）は全部の分身どうし。見た目は、近い分身どうしと、今敵に当たっている線だけをはっきり描き、ほかは細く薄く（画面が線で埋まらないように）
+        for (let i = 0; i < gs.length; i++) for (let j = i + 1; j < gs.length; j++) s.links.push([gs[i], gs[j]]);
+        s.linksStrong = near;
+      } else s.links = near;
     }
     const avg = avgGhostPower();
     const dps = avg * SK.thunder.power * (1 + SK.thunder.per * (skLv('thunder') - 1));
@@ -812,7 +818,7 @@ export function createGame() {
         const bx = boxes[li];
         if (e.x < bx[0] - m || e.x > bx[1] + m || e.y < bx[2] - m || e.y > bx[3] + m) continue;
         const [a, b] = s.links[li];
-        if (segDist(a.x, a.y, b.x, b.y, e.x, e.y) < m) { if ((e.zapSfx || 0) <= s.time) { e.zapSfx = s.time + 0.8; skSfx('thunder'); } zap(e, dps * DT, true); break; }
+        if (segDist(a.x, a.y, b.x, b.y, e.x, e.y) < m) { if ((e.zapSfx || 0) <= s.time) { e.zapSfx = s.time + 0.8; skSfx('thunder'); } zap(e, dps * DT, true); if (s.linksStrong && !s.linksStrong.includes(s.links[li])) s.linksStrong.push(s.links[li]); break; }
       }
     }
     // 落雷：雷の線の近くの敵へ
@@ -3552,6 +3558,7 @@ export function createGame() {
       g.trail = [];
     }
     s.ghostsHidden = s.ghosts.length > 0;
+    s.links = []; s.linksStrong = null; s.bolts = [];   // 雷の線・落雷も、フェーズの終わりで消す
     s.fading = [];
     s.splits = [];
     s.lasers = [];

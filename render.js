@@ -1,9 +1,9 @@
 // 描画担当。game.js が作った状態を読んで描くだけで、状態は書き換えない。
 
-import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129131828';
-import { makeForms } from './forms.js?v=20261129131828';
-import { CONFIG } from './config.js?v=20261129131828';
-import { drawComet } from './events.js?v=20261129131828';
+import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129132131';
+import { makeForms } from './forms.js?v=20261129132131';
+import { CONFIG } from './config.js?v=20261129132131';
+import { drawComet } from './events.js?v=20261129132131';
 const SK_DOOM = CONFIG.skill.doom.time;   // 死の宣告：倒れるまでの秒数（印の輪の減り方）
 
 function particleColor(pt, alpha = 1) {
@@ -1313,7 +1313,15 @@ export function createRenderer(canvas, view) {
     ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     glow('#ffe14a', 12);
     // 雷の線：外側の黄色を全部まとめて1回、内側の白を全部まとめて1回で描く（見た目は同じで、描く回数がとても少ない）
-    const links = state.links || [];
+    let links = state.links || [];
+    if (state.linksStrong && links.length) {
+      // 雷網：全部の線は細く薄いまっすぐな線で。はっきりした雷は linksStrong（近い分身どうし・今当たっている線）だけ
+      ctx.save(); noGlow();
+      ctx.strokeStyle = '#ffe14a'; ctx.lineWidth = 1; ctx.globalAlpha = 0.18;
+      ctx.beginPath(); for (const [a, b] of links) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } ctx.stroke();
+      ctx.restore();
+      links = state.linksStrong;
+    }
     if (links.length) {
       ctx.strokeStyle = '#ffe14a'; ctx.lineWidth = 3.5; ctx.globalAlpha = 0.55;
       ctx.beginPath(); for (const [a, b] of links) lightningPath(a.x, a.y, b.x, b.y, 12); ctx.stroke();
@@ -2920,7 +2928,7 @@ export function createRenderer(canvas, view) {
   }
 
   function draw(state, t) {
-    if (state.ghostsHidden) state = { ...state, ghosts: [], big: null };   // フェーズの間（戻る・カード選び・できごと）は分身を描かない
+    if (state.ghostsHidden) state = { ...state, ghosts: [], big: null, links: [], linksStrong: null };   // フェーズの間（戻る・カード選び・できごと）は分身を描かない
     {
       const busy = state.enemies.length + (state.shots ? state.shots.length : 0) * 0.5 + (state.ghosts ? state.ghosts.length : 0) * 3 + (state.enemyShots ? state.enemyShots.length : 0) * 0.5;
       lod = busy > 160 ? 0 : busy > 90 ? 0.5 : 1;
