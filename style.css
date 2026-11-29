@@ -2261,8 +2261,9 @@ body.previewing .evfx { z-index: 8; }
 .comet-count[hidden] { display: none; }
 .comet-count canvas { width: 7.5cqw; height: 7.5cqw; }
 .comet-count b { font-family: 'Press Start 2P', monospace; font-weight: normal; font-size: 3.2cqw; color: #fff; }
-.comet-count.bump { animation: cometBump 0.3s ease; }
-@keyframes cometBump { 40% { transform: scale(1.18); } }
+.comet-count { transform-origin: left center; }
+.comet-count.bump { animation: cometBump 0.45s ease; }
+@keyframes cometBump { 30% { transform: scale(1.4); border-color: #bff6ff; box-shadow: 0 0 3cqw rgba(127, 233, 255, 0.9); } }
 
 /* ================= できごとの画面（eventui.js） ================= */
 .evu { position: absolute; inset: 0; z-index: 72; display: none; overflow: hidden; container-type: inline-size; color: #eef3ff; font-family: 'DotGothic16', sans-serif; }

@@ -207,16 +207,16 @@ export const CONFIG = {
     every: 10,
     order: ['core', 'hunter', 'twin', 'clock', 'shade', 'comet', 'mirage', 'eclipse', 'abyss', 'shuhitsu'],   // 6〜10体目は見た目だけ（ready に入るまで、ふつうのフェーズのまま）
     ready: ['core', 'hunter', 'twin', 'clock', 'shade', 'comet', 'mirage', 'eclipse', 'abyss', 'shuhitsu'],          // 仕組みができているボス（ほかはまだ通常のフェーズのまま）
-    hpList: [4300, 5600, 7200],   // 1〜3体目のボスの体力
+    hpList: [4300, 7000, 7200],   // 1〜3体目のボスの体力（2体目ハンター：5600→7000）
     hpPow: 3.06,              // 4体目からは 3体目の体力 ×（何体目 − 2）のこの乗。5体目（影）が約20万8千になる値（試したら1.8では35秒で倒せた）。
                               //   6万→20.8万→50万→99万→173万→278万→418万（前のボスとの伸びが 8.3倍→3.5倍→2.4倍→2.0倍… と、だんだん小さくなる）
     eliteCap: 0.3,            // 中ボスの体力の上限＝次に出てくるボスの体力のこの割合
     // ボスのねらい撃ち：動いている間も、決まった間隔で本体をねらって撃つ（何もしてこない時間をなくす）
     pressure: { every: 1.0, rageEvery: 0.6, speed: 150, ways: 1, rageWays: 5, spread: 0.22 },
-    // ボス戦では、ふつうの敵は出てこない（ボスが見えなくなるため）。代わりに、ときどき援軍が来る
+    // ボス戦では、ふつうの敵は出てこない（ボスが見えなくなるため）。on のときだけ、ときどき援軍が来る（今は出さない。ボスが自分で呼ぶ手下は出る）
     //   first 秒後から every 秒ごと。eliteEvery 回に1回は中ボス、それ以外は大きめの敵を bigCount 体
     //   （フェーズ bigX4From 以上は、さらに大きい敵）。ボス以外の敵が maxAlive 体いるときは来ない
-    reinf: { first: 10, every: 15, bigCount: [2, 3], bigX4From: 60, eliteEvery: 3, maxAlive: 6 },
+    reinf: { on: false, first: 10, every: 15, bigCount: [2, 3], bigX4From: 60, eliteEvery: 3, maxAlive: 6 },
     appear: 1.5,
     finalAppear: 2.8,         // ラスボス（終筆）は墨が広がる分だけ長く              // フェーズが始まってから、ボスが現れるまでの秒数
     clearDelay: 1.2,          // ボスを倒してから、カード選びになるまでの秒数
@@ -233,7 +233,7 @@ export const CONFIG = {
     core: { name: 'コア', radius: 42, y: 0.32, spin: 0.9, arms: 3, fireEvery: 0.16, bulletSpeed: 110, callEvery: 8, callCount: 3,
             rageAt: 0.5, rageSpin: 1.5, rageArms: 5,
             moveSpeed: 55, moveTime: 1.6, spiralTime: 2.2, rageSpiralTime: 2.8, ringWays: 16, rageRingWays: 22, ringCount: 3, ringGap: 0.45, ringSpeed: 95, rageCallCount: 5, blastR: 120, blastDamage: 1.5, blastWays: 14 },   // 回る速さ／渦の本数／撃つ間隔／弾の速さ／追跡を呼ぶ間隔と数／HPがこの割合を切ると怒る（回る速さの倍・渦の本数）
-    hunter: { name: 'ハンター', radius: 30, y: 0.3, speed: 150, keep: 120, every: 3, windup: 1, rageWindup: 0.5, dashSpeed: 600, over: 60, maxLen: 340, recover: 0.8, rageAt: 0.5,
+    hunter: { name: 'ハンター', radius: 30, y: 0.3, speed: 150, keep: 120, every: 3, windup: 0.8, rageWindup: 0.45, dashSpeed: 640, over: 60, maxLen: 340, recover: 0.6, rageAt: 0.5,
               moveTime: 1.6, tripleWindup: 0.45, tripleLen: 0.6, fanWays: 5, fanSpread: 0.9, fanVolleys: 3, fanGap: 0.35, fanSpeed: 170,
               landWays: 8, rageLandWays: 12, landSpeed: 130 },   // 突進して止まったとき、まわりにばらまく弾の数／怒ったとき／速さ
     twin: { name: '双子', radius: 32, orbit: 150, spin: 0.45, follow: 60, every: 4, fan: 5, fanSpread: 0.55, bulletSpeed: 150,
@@ -375,7 +375,7 @@ export const CONFIG = {
     strike: { every: 2, near: 40, power: 2, kiwamiCount: 2 },     // 落雷：間隔／雷の線からこの距離までの敵／威力（分身の攻撃力の平均×倍）／極：落ちる数
     charged: { stop: 0.3, kiwamiMult: 2, again: 1 },              // 帯電：止まる秒数／極の倍／同じ敵がまた止まるまでの間
     skybolt: { every: 8, power: 1 },                              // 天雷：間隔／威力（分身の攻撃力の平均×倍）
-    freeze: { time: 2, base: 0.5, per: 0.05, hits: 3, freezeTime: 1.5 }, // 氷結：遅くなる秒数／遅くなる割合（Lv1 50%、1Lvで +5%）／絶対零度：凍るまでの当てる回数と凍る秒数
+    freeze: { time: 2, base: 0.5, per: 0.05, hits: 3, freezeTime: 1.5, bossFreeze: 0.6, bossImmune: 6, bossSlowMul: 0.5 }, // 氷結：遅くなる秒数／遅くなる割合（Lv1 50%、1Lvで +5%）／絶対零度：凍るまでの当てる回数と凍る秒数／ボス：凍る秒数・凍ったあと凍らない秒数・遅くなる割合をこの倍に（ずっと止まったままにならないように）
     shatter: { count: 4, kiwamiCount: 8, power: 0.5, life: 0.35 },  // 砕氷：破片の数／極／威力（分身の攻撃力の平均×倍）／破片が飛ぶ秒数
     chill: { reach: 40, slow: 0.2, kiwamiReach: 1.5 },            // 冷気：分身のふちから届く距離／遅くなる割合／極
     frostpath: { slow: 0.2, width: 6, gap: 10, kiwamiDamage: 0.2 }, // 霜の道：遅くなる割合／霜の太さ／霜を調べる間隔／極：受けるダメージ↑

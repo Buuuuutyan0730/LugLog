@@ -1,15 +1,16 @@
 // 描画担当。game.js が作った状態を読んで描くだけで、状態は書き換えない。
 
-import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129125658';
-import { makeForms } from './forms.js?v=20261129125658';
-import { CONFIG } from './config.js?v=20261129125658';
-import { drawComet } from './events.js?v=20261129125658';
+import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129130713';
+import { makeForms } from './forms.js?v=20261129130713';
+import { CONFIG } from './config.js?v=20261129130713';
+import { drawComet } from './events.js?v=20261129130713';
 const SK_DOOM = CONFIG.skill.doom.time;   // 死の宣告：倒れるまでの秒数（印の輪の減り方）
 
 function particleColor(pt, alpha = 1) {
   if (pt.kind === 'ghost') return ghostColor(pt.idx, alpha);
   if (pt.kind === 'enemy') return alpha === 1 ? THEME.enemy : `rgba(${THEME.enemyRgbA}, ${alpha})`;
   if (pt.kind === 'white') return `rgba(255, 255, 255, ${alpha})`;
+  if (pt.kind === 'comet') return `rgba(127, 233, 255, ${alpha})`;
   if (pt.kind === 'shard') return THEME.shard;
   return THEME.playerGlow;
 }
@@ -1761,8 +1762,15 @@ export function createRenderer(canvas, view) {
       ctx.font = `bold ${Math.round(15 * pop)}px 'DotGothic16', sans-serif`;
       ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(20, 0, 30, 0.9)';
       ctx.strokeText(f.text, f.x, f.y);
-      ctx.fillStyle = '#e8b8ff'; glow('#c060ff', 10);
-      ctx.fillText(f.text, f.x, f.y);
+      ctx.fillStyle = f.col || '#e8b8ff'; glow(f.glow || '#c060ff', 10);
+      if (f.icon === 'comet') {
+        // コメットの印（小さな星）＋数
+        const tw = ctx.measureText(f.text).width, sz = 7 * pop, ix = f.x - tw / 2 - sz - 2;
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 - Math.PI / 2, rr = i % 2 ? sz * 0.45 : sz; ctx.lineTo(ix + Math.cos(a) * rr, f.y + Math.sin(a) * rr); }
+        ctx.closePath(); ctx.fill();
+        ctx.fillText(f.text, f.x + sz / 2 + 1, f.y);
+      } else ctx.fillText(f.text, f.x, f.y);
       noGlow();
     }
     ctx.restore();

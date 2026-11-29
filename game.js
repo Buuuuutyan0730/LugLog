@@ -1,11 +1,11 @@
 // ゲームの計算・動き担当。画面（canvas や HTML）には一切触れない。
 // 計算は 1秒に60回の一定の刻みで進める（分身の再現がズレないようにするため）
 
-import { CONFIG } from './config.js?v=20261129125658';
-import { spawnPop, stepParticle } from './pops.js?v=20261129125658';
-import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129125658';
-import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129125658';
-import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129125658';
+import { CONFIG } from './config.js?v=20261129130713';
+import { spawnPop, stepParticle } from './pops.js?v=20261129130713';
+import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129130713';
+import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129130713';
+import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129130713';
 
 export const DT = 1 / 60;
 const T = CONFIG.tuning;
@@ -846,7 +846,11 @@ export function createGame() {
     skSfx('freeze');
     e.chillAmt = Math.min(0.8, F2.base + F2.per * (skLv('freeze') - 1));
     // 絶対零度：同じ敵に何度か当てると、完全に凍る
-    if (s.st.evo.freeze) { e.iceN = (e.iceN || 0) + 1; if (e.iceN >= F2.hits) { e.iceN = 0; e.frozenT = F2.freezeTime; } }
+    //   ボス：凍るのは短く、凍ったあとしばらくは凍らない（ずっと止まったままにならないように）
+    if (s.st.evo.freeze && !(e.boss && e.iceImmT > 0)) {
+      e.iceN = (e.iceN || 0) + 1;
+      if (e.iceN >= F2.hits) { e.iceN = 0; e.frozenT = e.boss ? F2.bossFreeze : F2.freezeTime; if (e.boss) e.iceImmT = F2.bossFreeze + F2.bossImmune; }
+    }
   }
   // 氷の型で、今その敵がどれだけ遅いか（1＝ふつう、0＝止まっている）。重なったときは一番強いものだけ
   function iceSlow(e) {
@@ -855,12 +859,14 @@ export function createGame() {
     if (e.chillT > 0) amt = Math.max(amt, e.chillAmt || 0);
     if (e.coldT > 0) amt = Math.max(amt, SK.chill.slow);
     if (e.frostT > 0) amt = Math.max(amt, SK.frostpath.slow);
+    if (e.boss) amt *= SK.freeze.bossSlowMul;   // ボスは遅くなりにくい
     return 1 - amt;
   }
   function updateIce() {
     for (const e of s.enemies) {
       if (e.chillT > 0) e.chillT -= DT;
       if (e.frozenT > 0) e.frozenT -= DT;
+      if (e.iceImmT > 0) e.iceImmT -= DT;
       if (e.coldT > 0) e.coldT -= DT;
       if (e.frostT > 0) e.frostT -= DT;
       const cold = !(e.frozenT > 0) && (e.chillT > 0 || e.coldT > 0 || e.frostT > 0);
@@ -3025,7 +3031,7 @@ export function createGame() {
     if (frozen || s.tuto) { /* 時間停止中は敵が出てこない／チュートリアルでは決まった数だけ出す */ }
     else if (s.spawnDelay > 0) s.spawnDelay -= DT;
     else {
-      if (s.bossPhase) updateReinf();   // ボス戦：ふつうの敵は出さず、ときどき援軍
+      if (s.bossPhase) { if (BOSS.reinf.on) updateReinf(); }   // ボス戦：ふつうの敵は出さない（援軍も今は出さない。ボスが技で呼ぶ手下だけ）
       else if (s.mods && s.mods.hoard && s.mods.hoard.t > 0) { /* 宝の山の間は、ふつうの敵は出ない */ }
       else {
         maybeSpawnElite();
@@ -3372,12 +3378,22 @@ export function createGame() {
       s.cometDrops.push({ x: clamp(x, m, s.world.w - m), y: clamp(y, m, s.world.h - m), vx: Math.cos(a) * v, vy: Math.sin(a) * v, hue: EVENT_HUES[Math.floor(Math.random() * EVENT_HUES.length)], age: 0, spin: rand(0, 6) });
     }
   }
+  // コメットを拾った：本体のまわりに水色の輪と光、上に「+N」（続けて拾うと数が増える）
+  function cometGotFx(c) {
+    const p = s.player;
+    sparks(c.x, c.y, 'comet', 10, 220);
+    ring(p.x, p.y, p.r, p.r + 34 * s.zoom, 0.4, 'comet', 0, 3);
+    flash(p.x, p.y, p.r * 4, 0.18, 'comet');
+    const f = s.cometFloat;
+    if (f && f.t > 0 && s.floats.includes(f)) { f.n++; f.text = `+${f.n}`; f.t = f.max; f.x = p.x; f.y = p.y - p.r - 14 * s.zoom; }
+    else { s.cometFloat = { x: p.x, y: p.y - p.r - 14 * s.zoom, text: '+1', n: 1, t: 1.0, max: 1.0, col: '#c8f6ff', glow: '#3fd8ff', icon: 'comet' }; s.floats.push(s.cometFloat); }
+  }
   function updateComets() {
     const p = s.player;
     for (const c of s.cometDrops) {
       c.age += DT;
       if (c.age < 0.45) { c.vx *= 0.9; c.vy *= 0.9; }
-      else { const dx = p.x - c.x, dy = p.y - c.y, d = Math.max(1, Math.hypot(dx, dy)), sp = (260 + c.age * 500) * s.zoom; c.vx = dx / d * sp; c.vy = dy / d * sp; if (d < p.r + 6) { c.got = true; s.comets++; sfx('comet', 1 + Math.random() * 0.2); sparks(c.x, c.y, 'shard', 4, 140); } }
+      else { const dx = p.x - c.x, dy = p.y - c.y, d = Math.max(1, Math.hypot(dx, dy)), sp = (260 + c.age * 500) * s.zoom; c.vx = dx / d * sp; c.vy = dy / d * sp; if (d < p.r + 6) { c.got = true; s.comets++; sfx('comet', 1 + Math.random() * 0.2); cometGotFx(c); } }
       c.x += c.vx * DT; c.y += c.vy * DT;
     }
     s.cometDrops = s.cometDrops.filter((c) => !c.got);
