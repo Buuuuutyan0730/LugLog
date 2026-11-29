@@ -1,9 +1,9 @@
 // 描画担当。game.js が作った状態を読んで描くだけで、状態は書き換えない。
 
-import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129125125';
-import { makeForms } from './forms.js?v=20261129125125';
-import { CONFIG } from './config.js?v=20261129125125';
-import { drawComet } from './events.js?v=20261129125125';
+import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129125424';
+import { makeForms } from './forms.js?v=20261129125424';
+import { CONFIG } from './config.js?v=20261129125424';
+import { drawComet } from './events.js?v=20261129125424';
 const SK_DOOM = CONFIG.skill.doom.time;   // 死の宣告：倒れるまでの秒数（印の輪の減り方）
 
 function particleColor(pt, alpha = 1) {
@@ -2202,8 +2202,8 @@ export function createRenderer(canvas, view) {
     for (const w of L) {
       const k = 1 - w.t / w.max, e = k * k * (3 - 2 * k);   // 0→1（はじめと終わりをなめらかに）
       ctx.save();
-      ctx.globalAlpha = 0.85 * e;
-      const sc = 0.6 + 0.4 * e;   // 小さく薄い姿から、だんだん元の大きさ・濃さへ
+      ctx.globalAlpha = 0.75 * e;
+      const sc = 0.6 + 0.3 * e;   // 小さく薄い姿から、7〜8割の濃さ・9割の大きさまで浮かび上がり、そこではじけて本物が出る
       ctx.translate(w.x, w.y); ctx.scale(sc, sc); ctx.translate(-w.x, -w.y);
       drawEnemies({ ...state, enemies: w.ents, fakes: null }, t, 'rest');
       ctx.restore();
@@ -2902,6 +2902,7 @@ export function createRenderer(canvas, view) {
   }
 
   function draw(state, t) {
+    if (state.ghostsHidden) state = { ...state, ghosts: [], big: null };   // フェーズの間（戻る・カード選び・できごと）は分身を描かない
     {
       const busy = state.enemies.length + (state.shots ? state.shots.length : 0) * 0.5 + (state.ghosts ? state.ghosts.length : 0) * 3 + (state.enemyShots ? state.enemyShots.length : 0) * 0.5;
       lod = busy > 160 ? 0 : busy > 90 ? 0.5 : 1;

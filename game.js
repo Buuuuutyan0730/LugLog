@@ -1,11 +1,11 @@
 // ゲームの計算・動き担当。画面（canvas や HTML）には一切触れない。
 // 計算は 1秒に60回の一定の刻みで進める（分身の再現がズレないようにするため）
 
-import { CONFIG } from './config.js?v=20261129125125';
-import { spawnPop, stepParticle } from './pops.js?v=20261129125125';
-import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129125125';
-import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129125125';
-import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129125125';
+import { CONFIG } from './config.js?v=20261129125424';
+import { spawnPop, stepParticle } from './pops.js?v=20261129125424';
+import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129125424';
+import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129125424';
+import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129125424';
 
 export const DT = 1 / 60;
 const T = CONFIG.tuning;
@@ -3524,12 +3524,13 @@ export function createGame() {
     sparks(p0.x, p0.y, 'shard', 24, 420);
     s.shake = Math.max(s.shake, 12);
     s.enemies = [];
-    // 分身もフェーズごとに消す（次のフェーズは分身なしから始まる）
+    // 分身はフェーズをまたいで残す（本体が真ん中に戻ってカードを選ぶ間は隠し、次のフェーズが始まったら、いた場所からまた動く）
     for (const g of s.ghosts) {
       burst(g.x, g.y, 'ghost', 12, 140, g.idx);
       ring(g.x, g.y, g.r, g.r + 30, 0.35, 'ghost', g.idx, 2);
+      g.trail = [];
     }
-    s.ghosts = [];
+    s.ghostsHidden = s.ghosts.length > 0;
     s.fading = [];
     s.splits = [];
     s.lasers = [];
@@ -4502,6 +4503,8 @@ export function createGame() {
 
     s.phase++;
     s.shards = 0;
+    // 隠していた分身が、また現れる
+    if (s.ghostsHidden) { s.ghostsHidden = false; for (const g of s.ghosts) { ring(g.x, g.y, 4, g.r + 26, 0.4, 'ghost', g.idx, 3); flash(g.x, g.y, g.r * 2.5, 0.2, 'ghost', g.idx); } }
     s.pickups = s.pickups.filter((k) => !k.gather);   // 吸い寄せの途中のものは片づける
     s.immortalUsed = false;   // 不老不死はフェーズごとに1回
     if (skLv('keeper') && skLv('shortcut')) skSfx('shortcut');
