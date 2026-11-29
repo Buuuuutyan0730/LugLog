@@ -1,11 +1,11 @@
 // ゲームの計算・動き担当。画面（canvas や HTML）には一切触れない。
 // 計算は 1秒に60回の一定の刻みで進める（分身の再現がズレないようにするため）
 
-import { CONFIG } from './config.js?v=20261127164300';
-import { spawnPop, stepParticle } from './pops.js?v=20261127164300';
-import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261127164300';
-import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261127164300';
-import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261127164300';
+import { CONFIG } from './config.js?v=20261129114243';
+import { spawnPop, stepParticle } from './pops.js?v=20261129114243';
+import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129114243';
+import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129114243';
+import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129114243';
 
 export const DT = 1 / 60;
 const T = CONFIG.tuning;
@@ -3441,6 +3441,8 @@ export function createGame() {
     if (s.mode !== 'event') return;
     s.event = null;
     s.mode = 'select';
+    // ボスの後：できごとで持ち物が変わっているかもしれないので、ボスのカードを引き直して選ばせる
+    if (s.choiceAfterBoss) { s.choices = rollChoices(s, { afterBoss: true }); if (s.choices.length) return; }
     s.choices = [];
     chooseSkill(0);
   }
@@ -3510,9 +3512,10 @@ export function createGame() {
     s.score += PH.clearBonus * s.phase;
     s.choices = rollChoices(s, { afterBoss });
     s.choiceAfterBoss = afterBoss;   // 引き直すときも同じ決まりで引く
-    // できごと：フェーズ5・15・25…（10ごと。ボスのフェーズ10・20…とその後は除く）をクリアしたとき、カード選びの代わりに起きる
+    // できごと：フェーズ5・10・15・20…をクリアしたとき、カード選びの代わりに起きる
+    //   ボスのフェーズでは代わりにせず、できごとのあとでボスのカード選び（スーパーレア以上）をする
     s.event = null;
-    if (!afterBoss && !s.tuto && !s.test && !s.demo && (s.forceEvent || s.phase % EV.every === EV.at)) {
+    if (!s.tuto && !s.test && !s.demo && (s.forceEvent || s.phase % EV.every === EV.at)) {
       s.event = { id: s.forceEvent || pickEventId(), seen: false };
       s.forceEvent = null;
       s.eventCount++;
