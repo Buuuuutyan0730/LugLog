@@ -1,9 +1,9 @@
 // 描画担当。game.js が作った状態を読んで描くだけで、状態は書き換えない。
 
-import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129125424';
-import { makeForms } from './forms.js?v=20261129125424';
-import { CONFIG } from './config.js?v=20261129125424';
-import { drawComet } from './events.js?v=20261129125424';
+import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129125658';
+import { makeForms } from './forms.js?v=20261129125658';
+import { CONFIG } from './config.js?v=20261129125658';
+import { drawComet } from './events.js?v=20261129125658';
 const SK_DOOM = CONFIG.skill.doom.time;   // 死の宣告：倒れるまでの秒数（印の輪の減り方）
 
 function particleColor(pt, alpha = 1) {
@@ -2195,19 +2195,29 @@ export function createRenderer(canvas, view) {
     ctx.restore();
   }
 
-  // 次の波の敵：薄い姿でだんだん浮かび上がってくる（満ちきると、はじけて実体になる）
+  // 次の波の敵：薄い姿でだんだん浮かび上がってくる（7〜8割の濃さまで来たら、はじけて本物が出る）
+  //   濃さは、色そのものの透け具合（rgba）で付ける。端末によっては、貼り付けた絵（敵の絵の使い回し）に全体の透け具合が効かないことがあるため
   function drawWaveMarks(state, t) {
     const L = state.waveMarks;
     if (!L || !L.length) return;
+    ctx.save();
     for (const w of L) {
-      const k = 1 - w.t / w.max, e = k * k * (3 - 2 * k);   // 0→1（はじめと終わりをなめらかに）
-      ctx.save();
-      ctx.globalAlpha = 0.75 * e;
-      const sc = 0.6 + 0.3 * e;   // 小さく薄い姿から、7〜8割の濃さ・9割の大きさまで浮かび上がり、そこではじけて本物が出る
-      ctx.translate(w.x, w.y); ctx.scale(sc, sc); ctx.translate(-w.x, -w.y);
-      drawEnemies({ ...state, enemies: w.ents, fakes: null }, t, 'rest');
-      ctx.restore();
+      const k = 1 - w.t / w.max, a = 0.75 * k * k * (3 - 2 * k);   // 0→0.75（はじめと終わりをなめらかに）
+      if (a < 0.01) continue;
+      for (const e of w.ents) {
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        if (e.kind !== 'tank' && e.kind !== 'bomber' && e.kind !== 'thief') ctx.rotate(e.ang || 0);
+        enemyShape(e);
+        ctx.fillStyle = `rgba(${THEME.enemyRgbB}, ${a})`;
+        ctx.fill();
+        ctx.lineWidth = e.kind === 'tank' ? 3 : 2;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${a * 0.8})`;
+        ctx.stroke();
+        ctx.restore();
+      }
     }
+    ctx.restore();
   }
   // 現れたばかりの敵：白く光って、だんだん元の色に
   function drawAppear(state) {
