@@ -1,11 +1,11 @@
 // ゲームの計算・動き担当。画面（canvas や HTML）には一切触れない。
 // 計算は 1秒に60回の一定の刻みで進める（分身の再現がズレないようにするため）
 
-import { CONFIG } from './config.js?v=20261129131218';
-import { spawnPop, stepParticle } from './pops.js?v=20261129131218';
-import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129131218';
-import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129131218';
-import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129131218';
+import { CONFIG } from './config.js?v=20261129131828';
+import { spawnPop, stepParticle } from './pops.js?v=20261129131828';
+import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129131828';
+import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129131828';
+import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129131828';
 
 export const DT = 1 / 60;
 const T = CONFIG.tuning;
@@ -3466,8 +3466,11 @@ export function createGame() {
       if (M.hoard.spawnT <= 0 && M.hoard.t > 1) {
         M.hoard.spawnT = EV.hoard.every;
         const c = pickNextEnemy();
-        const e = spawnEnemy({ ...c, hp: c.hp * EV.hoard.hpMul });
-        if (Math.random() < EV.hoard.chestChance) { e.chest = true; e.vx = 0; e.vy = 0; e.x = rand(0.15, 0.85) * s.world.w; e.y = rand(0.15, 0.7) * s.world.h; }
+        // 画面の中に、波と同じく薄い姿で浮かび上がってから、はじけて現れる（外からは来ない）
+        const pos = wavePos(s.waveMarks), before = s.enemies.length;
+        const e = spawnEnemy({ ...c, hp: c.hp * EV.hoard.hpMul }, false, pos);
+        if (Math.random() < EV.hoard.chestChance) { e.chest = true; e.vx = 0; e.vy = 0; }
+        s.waveMarks.push({ x: pos.x, y: pos.y, ents: s.enemies.splice(before), t: EV.hoard.warn, max: EV.hoard.warn });
         e.gold = true;
       }
     }

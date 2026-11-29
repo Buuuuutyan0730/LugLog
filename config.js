@@ -78,7 +78,7 @@ export const CONFIG = {
     stray: { orbit: 34, spin: 2.2, every: 0.55, power: 0.7 },   // 迷子の分身：本体のまわりを回る半径・速さ・撃つ間隔・威力（本体の弾の何倍か。連れていくたびに+15%）
     blackmarket: { price: { super: 10, mythic: 18 }, kiwami: 30 },
     slot: { cost: 3 },
-    hoard: { time: 15, every: 0.45, hpMul: 0.5, chestChance: 0.35, chestComets: [2, 4] },
+    hoard: { time: 15, warn: 0.6, every: 0.45, hpMul: 0.5, chestChance: 0.35, chestComets: [2, 4] },
   },
   // 画面の外の敵：分身や本体の攻撃は当たらない（かけらが画面の外に落ちないように）。
   //   出てから enterAfter 秒たっても外にいる敵は、画面の中へ向かって入ってくる

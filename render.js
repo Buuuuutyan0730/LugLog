@@ -1,9 +1,9 @@
 // 描画担当。game.js が作った状態を読んで描くだけで、状態は書き換えない。
 
-import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129131218';
-import { makeForms } from './forms.js?v=20261129131218';
-import { CONFIG } from './config.js?v=20261129131218';
-import { drawComet } from './events.js?v=20261129131218';
+import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129131828';
+import { makeForms } from './forms.js?v=20261129131828';
+import { CONFIG } from './config.js?v=20261129131828';
+import { drawComet } from './events.js?v=20261129131828';
 const SK_DOOM = CONFIG.skill.doom.time;   // 死の宣告：倒れるまでの秒数（印の輪の減り方）
 
 function particleColor(pt, alpha = 1) {
@@ -2215,9 +2215,9 @@ export function createRenderer(canvas, view) {
       for (const e of w.ents) {
         ctx.save();
         ctx.translate(e.x, e.y);
-        if (e.kind !== 'tank' && e.kind !== 'bomber' && e.kind !== 'thief') ctx.rotate(e.ang || 0);
-        enemyShape(e);
-        ctx.fillStyle = `rgba(${THEME.enemyRgbB}, ${a})`;
+        if (e.chest) { ctx.beginPath(); ctx.rect(-e.r * 1.1, -e.r * 0.85, e.r * 2.2, e.r * 1.7); }   // 宝箱は箱の形
+        else { if (e.kind !== 'tank' && e.kind !== 'bomber' && e.kind !== 'thief') ctx.rotate(e.ang || 0); enemyShape(e); }
+        ctx.fillStyle = e.gold ? `rgba(255, 210, 74, ${a})` : `rgba(${THEME.enemyRgbB}, ${a})`;   // 金色の敵（宝の山など）は金色で浮かび上がる
         ctx.fill();
         ctx.lineWidth = e.kind === 'tank' ? 3 : 2;
         ctx.strokeStyle = `rgba(255, 255, 255, ${a * 0.8})`;
