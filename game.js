@@ -1,11 +1,11 @@
 // ゲームの計算・動き担当。画面（canvas や HTML）には一切触れない。
 // 計算は 1秒に60回の一定の刻みで進める（分身の再現がズレないようにするため）
 
-import { CONFIG } from './config.js?v=20261129124030';
-import { spawnPop, stepParticle } from './pops.js?v=20261129124030';
-import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129124030';
-import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129124030';
-import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129124030';
+import { CONFIG } from './config.js?v=20261129125125';
+import { spawnPop, stepParticle } from './pops.js?v=20261129125125';
+import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261129125125';
+import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261129125125';
+import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261129125125';
 
 export const DT = 1 / 60;
 const T = CONFIG.tuning;
@@ -113,7 +113,8 @@ export function createGame() {
       fading: [],            // ラストスタンドで戦い続けている、押し出された分身
       splits: [],            // 分裂で生まれた小さな分身（軌跡の総量は使わず、時間で消える）
       lasers: [],            // レーザーの光（描画用）
-      waveMarks: [],         // 次の波の敵が現れる場所の予告の印
+      waveMarks: [],         // 次の波の敵（浮かび上がっている途中）
+      waveGap: 99,           // 全滅してからの秒数（フェーズの最初は大きくして、すぐ出す）
       pillars: [],           // 天の光の柱
       traps: [],             // 罠の道の罠（光の罠・マキビシ・地雷）
       fires: [], embers: [], firePillars: [],   // 炎の道（燃える軌跡・火の海／火の粉／火柱）
@@ -3029,7 +3030,10 @@ export function createGame() {
       else {
         maybeSpawnElite();
         // 波：ふつうの敵が全滅して、予告も出ていなければ、次の波の予告を出す
-        if (!s.waveMarks.length && crowdNow() <= 0) startWave();
+        if (!s.waveMarks.length && crowdNow() <= 0) {
+          s.waveGap += DT;   // 全滅してから少し間をおく（フェーズの最初は待たない）
+          if (s.waveGap >= WV.rest) { s.waveGap = 0; startWave(); }
+        } else s.waveGap = 0;
       }
     }
 
@@ -3529,7 +3533,7 @@ export function createGame() {
     s.fading = [];
     s.splits = [];
     s.lasers = [];
-    s.waveMarks = [];
+    s.waveMarks = []; s.waveGap = 99;
     s.pillars = [];
     s.heavenT = 0;
     s.big = null;

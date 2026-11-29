@@ -1,9 +1,9 @@
 // 描画担当。game.js が作った状態を読んで描くだけで、状態は書き換えない。
 
-import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129124030';
-import { makeForms } from './forms.js?v=20261129124030';
-import { CONFIG } from './config.js?v=20261129124030';
-import { drawComet } from './events.js?v=20261129124030';
+import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261129125125';
+import { makeForms } from './forms.js?v=20261129125125';
+import { CONFIG } from './config.js?v=20261129125125';
+import { drawComet } from './events.js?v=20261129125125';
 const SK_DOOM = CONFIG.skill.doom.time;   // 死の宣告：倒れるまでの秒数（印の輪の減り方）
 
 function particleColor(pt, alpha = 1) {
@@ -2200,9 +2200,11 @@ export function createRenderer(canvas, view) {
     const L = state.waveMarks;
     if (!L || !L.length) return;
     for (const w of L) {
-      const k = 1 - w.t / w.max;   // 0→1
+      const k = 1 - w.t / w.max, e = k * k * (3 - 2 * k);   // 0→1（はじめと終わりをなめらかに）
       ctx.save();
-      ctx.globalAlpha = 0.08 + 0.5 * k * k;
+      ctx.globalAlpha = 0.85 * e;
+      const sc = 0.6 + 0.4 * e;   // 小さく薄い姿から、だんだん元の大きさ・濃さへ
+      ctx.translate(w.x, w.y); ctx.scale(sc, sc); ctx.translate(-w.x, -w.y);
       drawEnemies({ ...state, enemies: w.ents, fakes: null }, t, 'rest');
       ctx.restore();
     }
