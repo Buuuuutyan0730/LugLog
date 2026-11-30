@@ -1,11 +1,11 @@
 // ゲームの計算・動き担当。画面（canvas や HTML）には一切触れない。
 // 計算は 1秒に60回の一定の刻みで進める（分身の再現がズレないようにするため）
 
-import { CONFIG } from './config.js?v=20261130180145';
-import { spawnPop, stepParticle } from './pops.js?v=20261130180145';
-import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261130180145';
-import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261130180145';
-import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261130180145';
+import { CONFIG } from './config.js?v=20261130183003';
+import { spawnPop, stepParticle } from './pops.js?v=20261130183003';
+import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261130183003';
+import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261130183003';
+import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261130183003';
 
 export const DT = 1 / 60;
 const T = CONFIG.tuning;
@@ -3949,7 +3949,7 @@ export function createGame() {
       if (!frozen) {
         b.x += b.vx * DT * (b.slowK || 1);   // 逆境・構え：本体のまわりでは遅くなる
         b.y += b.vy * DT * (b.slowK || 1);
-        b.life -= DT;
+        // 敵の弾は時間では消えない（画面の外へ出たときだけ消える）
       }
       const slip = skLv('nimble') && s.st.evo.nimble && p.moving;   // 極身軽：動いている間は弾をすり抜ける
       if (!s.over && p.inv <= 0 && !slip && Math.hypot(b.x - p.x, b.y - p.y) < b.r + playerHitR()) {
@@ -4516,6 +4516,29 @@ export function createGame() {
   // 予告の形（赤く光る）。k：'circle'（x,y,r）・'line'（x1,y1,x2,y2,w）・'fan'（x,y,a,spread,len）・'path'（pts,w）
   //   follow：その敵についていく、hot：当たる状態（明るく）
   function warnShape(o, time) { const w = { ...o, t: time, max: time }; s.warns.push(w); return w; }
+  // 予告した形の中にいるか（pad：本体の当たりの大きさ）
+  function inShape(w, x, y, pad) {
+    if (w.k === 'circle') return Math.hypot(x - w.x, y - w.y) < w.r + pad;
+    if (w.k === 'line') return segDist(w.x1, w.y1, w.x2, w.y2, x, y) < w.w + pad;
+    if (w.k === 'fan') {
+      const d = Math.hypot(x - w.x, y - w.y);
+      if (d > w.len + pad) return false;
+      if (d <= pad) return true;
+      let da = Math.atan2(y - w.y, x - w.x) - w.a; da = Math.atan2(Math.sin(da), Math.cos(da));
+      return Math.abs(da) <= w.spread / 2 + Math.asin(Math.min(1, pad / d));
+    }
+    return false;
+  }
+  // 範囲攻撃：予告した形がそのまま光り、中にいたらダメージ（弾は出さない）
+  function areaStrike(w, dmg, from) {
+    const p = s.player, o = { ...w, follow: null, charge: false, hot: true, t: 0.28, max: 0.28 };
+    s.warns.push(o);
+    const cx = o.k === 'line' ? (o.x1 + o.x2) / 2 : o.x, cy = o.k === 'line' ? (o.y1 + o.y2) / 2 : o.y;
+    if (o.k === 'fan') { for (let k = 0; k < 10; k++) { const a = o.a + rand(-0.5, 0.5) * o.spread, d = rand(0.3, 1) * o.len; sparks(o.x + Math.cos(a) * d, o.y + Math.sin(a) * d, 'enemy', 1, 120); } }
+    else if (o.k === 'circle') { ring(o.x, o.y, 4, o.r, 0.3, 'enemy', 0, 5); flash(o.x, o.y, o.r, 0.12, 'white'); sparks(o.x, o.y, 'enemy', 8, 220); }
+    s.shake = Math.max(s.shake, 5); sfx('sk_misfire');
+    if (!s.over && !(p.inv > 0) && inShape(o, p.x, p.y, playerHitR())) hurtPlayer(T.contactDamage.value * dmg, from || { x: cx, y: cy });
+  }
   // 何体目のボスか（1〜10、2周目以降も同じ順）
   const bossNum = () => Math.max(1, Math.round(s.phase / BOSS.every));
   function bossDmgMul() { return Math.pow(BOSS.dmgGrow, bossNum() - 1); }
@@ -4547,7 +4570,7 @@ export function createGame() {
     }
   }
   const CORE_TECH = {
-    spiral: { warn: 0.6, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 1.7, follow: e }, e.ft),
+    spiral: { warn: 0.6, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 1.7, follow: e, charge: true }, e.ft),
       start: (e) => { e.fireCd = 0; },
       tick: (e) => {
         const C = BOSS.core;
@@ -4555,21 +4578,21 @@ export function createGame() {
         if (e.fireCd <= 0) { e.fireCd = C.fireEvery; const n = e.rage ? C.rageArms : C.arms; for (let k = 0; k < n; k++) bossShot(e, e.spin + (k * Math.PI * 2) / n, C.bulletSpeed); }
         return e.tt >= (e.rage ? C.rageSpiralTime : C.spiralTime);
       } },
-    rings: { warn: 0.6, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 2.2, follow: e }, e.ft),
+    rings: { warn: 0.6, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 2.2, follow: e, charge: true }, e.ft),
       start: (e) => { e.shotN = 0; },
       tick: (e) => {
         const C = BOSS.core, n = e.rage ? C.rageRingWays : C.ringWays;
         while (e.shotN < C.ringCount && e.tt >= e.shotN * C.ringGap) { bossRing(e, n, C.ringSpeed, e.spin + (e.shotN % 2) * Math.PI / n); ring(e.x, e.y, e.r, e.r * 1.8, 0.25, 'enemy', 0, 3); e.shotN++; }
         return e.tt >= C.ringCount * C.ringGap;
       } },
-    call: { warn: 0.5, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 1.9, follow: e }, e.ft),
+    call: { warn: 0.5, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 1.9, follow: e, charge: true }, e.ft),
       start: (e) => coreCall(e, e.rage ? BOSS.core.rageCallCount : BOSS.core.callCount), tick: (e) => e.tt >= 0.3 },
     blast: { warn: 1.1, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: BOSS.core.blastR * s.zoom, follow: e, fill: true }, e.ft),
       start: (e) => {
         const C = BOSS.core, p = s.player, R = C.blastR * s.zoom;
         if (!s.over && !(p.inv > 0) && Math.hypot(p.x - e.x, p.y - e.y) < R + playerHitR()) hurtPlayer(T.contactDamage.value * C.blastDamage, e);
         ring(e.x, e.y, e.r, R, 0.4, 'enemy', 0, 6); flash(e.x, e.y, R, 0.15, 'white'); s.shake = Math.max(s.shake, 8); sfx('sk_misfire');
-        bossRing(e, C.blastWays, C.ringSpeed * 1.2, e.spin);
+        warnShape({ k: 'circle', x: e.x, y: e.y, r: R, fill: true, hot: true }, 0.28);
       },
       tick: (e) => e.tt >= 0.3 },
   };
@@ -4604,10 +4627,11 @@ export function createGame() {
     return false;
   }
   // n 回続けて突進する（2回目からは wind 秒の予告）
+  //   （回数は e.dashN に数える。e.dn はダメージ表示のまとめに使われているので使わない）
   function hunterDashes(e, n, wind, lenMul) {
-    if (e.dn == null) { e.dn = 0; e.sub = 0; }
+    if (e.dashN == null) { e.dashN = 0; e.sub = 0; }
     if (e.sub > 0) { e.sub -= DT; e.timer = e.sub; e.vx = 0; e.vy = 0; return false; }
-    if (hunterDash(e)) { e.dn++; if (e.dn >= n) { e.dn = null; return true; } hunterAim(e, lenMul, wind); e.sub = wind; }
+    if (hunterDash(e)) { e.dashN++; if (e.dashN >= n) { e.dashN = null; return true; } hunterAim(e, lenMul, wind); e.sub = wind; }
     return false;
   }
   const HUNTER_TECH = {
@@ -4615,18 +4639,12 @@ export function createGame() {
       tick: (e) => hunterDashes(e, e.rage ? 2 : 1, BOSS.hunter.rageWindup, 1) },
     triple: { warn: 0.7, aim: (e) => hunterAim(e, BOSS.hunter.tripleLen, e.ft), warnTick: (e) => { e.timer = e.ft; },
       tick: (e) => hunterDashes(e, 3, BOSS.hunter.tripleWindup * (e.rage ? 0.8 : 1), BOSS.hunter.tripleLen) },
-    fan: { warn: 0.7,
-      aim: (e) => { const H2 = BOSS.hunter; e.phase = 'aim'; e.fanA = angTo(e, s.player); e.ang = e.fanA; warnShape({ k: 'fan', x: e.x, y: e.y, a: e.fanA, spread: H2.fanSpread, len: 260 * s.zoom, follow: e }, e.ft); },
-      start: (e) => { e.shotN = 0; },
-      tick: (e) => {
-        const H2 = BOSS.hunter, n = e.rage ? H2.fanWays + 2 : H2.fanWays;
-        while (e.shotN < H2.fanVolleys && e.tt >= e.shotN * H2.fanGap) {
-          const a0 = angTo(e, s.player) * 0.5 + e.fanA * 0.5;
-          for (let k = 0; k < n; k++) bossShot(e, a0 + (k / (n - 1) - 0.5) * H2.fanSpread, H2.fanSpeed);
-          e.shotN++;
-        }
-        return e.tt >= H2.fanVolleys * H2.fanGap;
-      } },
+    fan: { warn: 0.9,
+      aim: (e) => { const H2 = BOSS.hunter; e.phase = 'aim'; e.fanA = angTo(e, s.player); e.ang = e.fanA; e.fanW = warnShape({ k: 'fan', x: e.x, y: e.y, a: e.fanA, spread: e.rage ? H2.rageFanSpread : H2.fanSpread, len: H2.fanLen * s.zoom, follow: e }, e.ft); },
+      warnTick: (e) => { e.vx = 0; e.vy = 0; },
+      // 扇の範囲をまとめて切りさく（弾は出さない）
+      start: (e) => { e.vx = 0; e.vy = 0; areaStrike({ ...e.fanW, x: e.x, y: e.y }, BOSS.hunter.fanDamage, e); },
+      tick: (e) => { e.vx = 0; e.vy = 0; return e.tt >= 0.35; } },
   };
   function hunterFly(e) {
     const H2 = BOSS.hunter, p = s.player, z = s.zoom;
@@ -4672,17 +4690,12 @@ export function createGame() {
   // 双子：2体で1つの流れ（s.twin が流れを持つ）。技：扇形の弾・2体の間の光の線・反対側から同時に突進
   //   片方が倒れると、残った方は全方向の弾と扇形の弾だけになり、回るのが速くなる
   const TWIN_TECH = {
-    fan: { warn: 0.6,
-      aim: () => { for (const e of aliveTwins()) warnShape({ k: 'fan', x: e.x, y: e.y, a: angTo(e, s.player), spread: BOSS.twin.fanSpread * 2, len: 220 * s.zoom, follow: e, aimAt: 'player' }, s.twin.ft); },
-      start: () => { s.twin.shotN = 0; },
-      tick: () => {
-        const T2 = BOSS.twin, tw = s.twin;
-        while (tw.shotN < 2 && tw.tt >= tw.shotN * 0.5) {
-          for (const e of aliveTwins()) { const base = angTo(e, s.player); for (let k = 0; k < T2.fan; k++) bossShot(e, base + (k - (T2.fan - 1) / 2) * (T2.fanSpread / ((T2.fan - 1) / 2)), T2.bulletSpeed); }
-          tw.shotN++;
-        }
-        return tw.tt >= 0.6;
-      } },
+    fan: { warn: 0.8,
+      aim: () => { s.twin.hold = true; for (const e of aliveTwins()) e.fanW = warnShape({ k: 'fan', x: e.x, y: e.y, a: angTo(e, s.player), spread: BOSS.twin.fanSpread * 2, len: BOSS.twin.fanLen * s.zoom, follow: e }, s.twin.ft); },
+      // 扇の範囲をまとめて攻撃（弾は出さない）
+      start: () => { for (const e of aliveTwins()) if (e.fanW) areaStrike({ ...e.fanW, x: e.x, y: e.y }, BOSS.twin.fanDamage, e); },
+      tick: () => s.twin.tt >= 0.4,
+      end: () => { s.twin.hold = false; for (const e of aliveTwins()) e.fanW = null; } },
     tether: { warn: 0.8, aim: () => { s.twin.tether.st = 'warn'; }, start: () => { s.twin.tether.st = 'on'; },
       tick: () => {
         const T2 = BOSS.twin, live = aliveTwins(), p = s.player;
@@ -4716,7 +4729,7 @@ export function createGame() {
         tw.cx = cx; tw.cy = cy; if (live[0]) tw.a = Math.atan2(live[0].y - cy, live[0].x - cx) - (live.length > 1 ? live[0].slot * Math.PI : 0);
         tw.hold = false; s.shake = Math.max(s.shake, 5);
       } },
-    burst: { warn: 0.6, aim: () => { for (const e of aliveTwins()) warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 2, follow: e }, s.twin.ft); },
+    burst: { warn: 0.6, aim: () => { for (const e of aliveTwins()) warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 2, follow: e, charge: true }, s.twin.ft); },
       start: () => { s.twin.shotN = 0; },
       tick: () => {
         const T2 = BOSS.twin, tw = s.twin;
@@ -4809,7 +4822,7 @@ export function createGame() {
         return e.tt >= C.sweep;
       },
       end: (e) => { e.phase = 'idle'; e.sweepK = 0; } },
-    stop: { warn: 0.5, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: BOSS.clock.rings[BOSS.clock.rings.length - 1] * s.zoom, follow: e }, e.ft),
+    stop: { warn: 0.5, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 2.2, follow: e, charge: true }, e.ft),
       start: (e) => {
         const C = BOSS.clock;
         s.timeStop = C.stop; e.placed = 0; sfx('timestop');
@@ -4832,7 +4845,7 @@ export function createGame() {
         }
         return s.timeStop <= 0;
       } },
-    tick: { warn: 0.5, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 2, follow: e }, e.ft),
+    tick: { warn: 0.5, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 2, follow: e, charge: true }, e.ft),
       start: (e) => { e.shotN = 0; },
       tick: (e) => {
         const C = BOSS.clock, total = 12 * (e.rage ? C.rageTickRounds : C.tickRounds);
@@ -4844,9 +4857,10 @@ export function createGame() {
         }
         return e.tt >= total * C.tickGap;
       } },
-    warp: { warn: 0.6,
-      aim: (e) => { e.wtx = s.world.w / 2; e.wty = s.world.h * BOSS.clock.warpY; warnShape({ k: 'circle', x: e.wtx, y: e.wty, r: e.r * 1.6 }, e.ft); },
-      start: (e) => { clockWarp(e, e.wtx, e.wty); bossRing(e, BOSS.clock.ways, BOSS.clock.bulletSpeed); },
+    warp: { warn: 0.8,
+      aim: (e) => { e.wtx = s.world.w / 2; e.wty = s.world.h * BOSS.clock.warpY; e.warpW = warnShape({ k: 'circle', x: e.wtx, y: e.wty, r: BOSS.clock.warpR * s.zoom }, e.ft); },
+      // 現れた場所の円の中をまとめて攻撃（弾は出さない）
+      start: (e) => { clockWarp(e, e.wtx, e.wty); areaStrike(e.warpW, BOSS.clock.warpDamage, e); },
       tick: (e) => { e.vx = 0; e.vy = 0; return e.tt >= 0.3; } },
   };
   function thinkClock(e) {
@@ -4871,7 +4885,7 @@ export function createGame() {
     e.ang = Math.atan2(e.vy || 0, e.vx || 1);
   }
   const SHADE_TECH = {
-    echo: { warn: 0.5, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 1.8, follow: e }, e.ft),
+    echo: { warn: 0.5, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 1.8, follow: e, charge: true }, e.ft),
       start: (e) => {
         const S = BOSS.shade, n = Math.round(S.copy / DT), H = e.hist;
         spawnEcho(e, H.slice(Math.max(0, H.length - n)));
@@ -4897,10 +4911,11 @@ export function createGame() {
         const S = BOSS.shade, p = s.player, z = s.zoom, a = rand(0, Math.PI * 2), m = e.r;
         e.vanish = true; sparks(e.x, e.y, 'enemy', 8, 140); sfx('sk_blink');
         e.bx = clamp(p.x + Math.cos(a) * S.blinkDist * z, m, s.world.w - m); e.by = clamp(p.y + Math.sin(a) * S.blinkDist * z, m, s.world.h - m);
-        warnShape({ k: 'circle', x: e.bx, y: e.by, r: e.r * 1.3 }, e.ft);
+        e.blinkW = warnShape({ k: 'circle', x: e.bx, y: e.by, r: S.blinkR * z }, e.ft);
       },
       warnTick: (e) => { e.vx = 0; e.vy = 0; },
-      start: (e) => { const S = BOSS.shade; e.x = e.bx; e.y = e.by; e.vanish = false; ring(e.x, e.y, e.r, e.r * 3, 0.4, 'enemy', 0, 5); bossRing(e, S.blinkWays, S.blinkSpeed); s.shake = Math.max(s.shake, 4); },
+      // 現れた場所の円の中をまとめて攻撃（弾は出さない）
+      start: (e) => { const S = BOSS.shade; e.x = e.bx; e.y = e.by; e.vanish = false; areaStrike(e.blinkW, S.blinkDamage, e); },
       tick: (e) => e.tt >= 0.3 },
   };
   // ---------- 彗星 ----------
@@ -4990,13 +5005,13 @@ export function createGame() {
       } },
     // 近日点：真ん中へ飛びこみ、全方向へはじける（2回）
     peri: { warn: 1.0,
-      aim: (e) => { const c = cometCenter(); warnShape({ k: 'circle', x: c.x, y: c.y, r: e.r * 2.4 }, e.ft); },
+      aim: (e) => { const c = cometCenter(); e.periW = warnShape({ k: 'circle', x: c.x, y: c.y, r: BOSS.comet.periR * s.zoom }, e.ft); },
       warnTick: (e) => { const c = cometCenter(); e.ang = Math.atan2(c.y - e.y, c.x - e.x); e.x += (c.x - e.x) * 0.1; e.y += (c.y - e.y) * 0.1; e.vx = 0; e.vy = 0; },
-      start: (e) => { e.shotN = 0; },
+      // 真ん中の円の中ではじける（弾は出さない）。怒ると少しあとにもう1回
+      start: (e) => { e.shotN = 1; const c = cometCenter(); e.x = c.x; e.y = c.y; areaStrike(e.periW, BOSS.comet.periDamage, e); },
       tick: (e) => {
-        const C = BOSS.comet, n = e.rage ? C.ragePeriWays : C.periWays;
-        while (e.shotN < 2 && e.tt >= e.shotN * 0.35) { bossRing(e, n, C.periSpeed, e.shotN * Math.PI / n); ring(e.x, e.y, e.r, e.r * 3, 0.3, 'enemy', 0, 5); flash(e.x, e.y, e.r * 3, 0.15, 'white'); s.shake = Math.max(s.shake, 6); sfx('sk_misfire'); e.shotN++; }
-        return e.tt >= 0.6;
+        if (e.rage && e.shotN < 2 && e.tt >= 0.45) { e.shotN++; areaStrike(e.periW, BOSS.comet.periDamage, e); }
+        return e.tt >= (e.rage ? 0.75 : 0.4);
       } },
   };
   function thinkComet(e) {
@@ -5009,7 +5024,7 @@ export function createGame() {
   function mirageAll(e) { return [e, ...s.fakes]; }
   const MIRAGE_TECH = {
     // 分かれる：本物と偽物が、上のほうの別々の場所へ散る（どれが本物かは入れかわる）
-    split: { warn: 0.8, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 2, follow: e }, e.ft),
+    split: { warn: 0.8, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 2, follow: e, charge: true }, e.ft),
       start: (e) => {
         const M = BOSS.mirage, n = e.rage ? M.rageCopies : M.copies, W = s.world.w, H = s.world.h, z = s.zoom;
         const slots = []; for (let k = 0; k < n; k++) slots.push({ x: W * (k + 1) / (n + 1), y: H * rand(0.16, 0.42) });
@@ -5038,7 +5053,7 @@ export function createGame() {
         return e.tt >= M.heatOn;
       } },
     // みんなで撃つ：本物も偽物も、本体へ3方向に撃つ
-    volley: { warn: 0.6, aim: (e) => { for (const b of mirageAll(e)) warnShape({ k: 'circle', x: b.x, y: b.y, r: b.r * 1.5, follow: b }, e.ft); },
+    volley: { warn: 0.6, aim: (e) => { for (const b of mirageAll(e)) warnShape({ k: 'circle', x: b.x, y: b.y, r: b.r * 1.5, follow: b, charge: true }, e.ft); },
       start: (e) => { const M = BOSS.mirage; for (const b of mirageAll(e)) { const a0 = angTo(b, s.player); for (let k = -1; k <= 1; k++) bossShot(b, a0 + k * M.volleySpread, M.volleySpeed); } },
       tick: (e) => e.tt >= 0.3 },
   };
@@ -5059,7 +5074,7 @@ export function createGame() {
   // ---------- 日蝕 ----------
   const ECLIPSE_TECH = {
     // 暗転：しばらく、本体とボスのまわりしか見えなくなる（ほかの技と重なる）
-    dark: { warn: 0.6, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 2.2, follow: e }, e.ft),
+    dark: { warn: 0.6, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 2.2, follow: e, charge: true }, e.ft),
       start: (e) => { const E2 = BOSS.eclipse; s.darkT = e.rage ? E2.rageDarkTime : E2.darkTime; sfx('sk_collapse'); },
       tick: (e) => e.tt >= 0.4 },
     // コロナ：光線が回る
@@ -5120,7 +5135,7 @@ export function createGame() {
     if (Math.random() < 0.3) { const a = rand(0, Math.PI * 2), r = rand(120, 220) * z; sparks(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r, 'enemy', 1, 30); }
   }
   const ABYSS_TECH = {
-    pull: { warn: 0.7, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 3, follow: e }, e.ft),
+    pull: { warn: 0.7, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 3, follow: e, charge: true }, e.ft),
       start: (e) => { sfx('sk_collapse'); },
       tick: (e) => { e.vx = 0; e.vy = 0; abyssPull(e, 1); if (Math.floor(e.tt * 4) !== Math.floor((e.tt - DT) * 4)) ring(e.x, e.y, e.r * 5, e.r, 0.5, 'enemy', 0, 3); return e.tt >= (e.rage ? BOSS.abyss.ragePullTime : BOSS.abyss.pullTime); } },
     horizon: { warn: 0.9, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: BOSS.abyss.horizonR * s.zoom, follow: e, fill: true }, e.ft),
@@ -5132,7 +5147,7 @@ export function createGame() {
         if (!s.over && !(p.inv > 0) && Math.hypot(p.x - e.x, p.y - e.y) < R + playerHitR()) hurtPlayer(T.contactDamage.value * A.horizonDamage, e);
         return e.tt >= A.horizonTime;
       } },
-    spit: { warn: 0.7, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 2.2, follow: e }, e.ft),
+    spit: { warn: 0.7, aim: (e) => warnShape({ k: 'circle', x: e.x, y: e.y, r: e.r * 2.2, follow: e, charge: true }, e.ft),
       start: (e) => {
         const A = BOSS.abyss, n = clamp(A.spitMin + (e.eaten || 0), A.spitMin, A.spitMax);
         e.eaten = 0; e.spitN = n; e.shotN = 0;
@@ -5206,13 +5221,11 @@ export function createGame() {
         e.wtr = null;
       } },
     // 墨しぶき：扇の形に2回
-    splash: { warn: 0.6, aim: (e) => warnShape({ k: 'fan', x: e.x, y: e.y, a: angTo(e, s.player), spread: BOSS.shuhitsu.splashSpread, len: 240 * s.zoom, follow: e }, e.ft),
-      start: (e) => { e.shotN = 0; e.fanA = angTo(e, s.player); },
-      tick: (e) => {
-        const U = BOSS.shuhitsu, n = U.splashWays;
-        while (e.shotN < 2 && e.tt >= e.shotN * 0.3) { for (let k = 0; k < n; k++) bossShot(e, e.fanA + (k / (n - 1) - 0.5) * U.splashSpread + (e.shotN ? 0.07 : 0), U.splashSpeed); e.shotN++; }
-        return e.tt >= 0.6;
-      } },
+    splash: { warn: 0.8, aim: (e) => { e.fanW = warnShape({ k: 'fan', x: e.x, y: e.y, a: angTo(e, s.player), spread: BOSS.shuhitsu.splashSpread, len: BOSS.shuhitsu.splashLen * s.zoom, follow: e }, e.ft); },
+      warnTick: (e) => { e.vx = 0; e.vy = 0; },
+      // 扇の範囲に墨をまとめて浴びせる（弾は出さない）
+      start: (e) => { e.vx = 0; e.vy = 0; areaStrike({ ...e.fanW, x: e.x, y: e.y }, BOSS.shuhitsu.splashDamage, e); },
+      tick: (e) => { e.vx = 0; e.vy = 0; return e.tt >= 0.35; } },
     // 塗りつぶす：いちばん大きい分身（いなければ本体）のところを墨で塗り、まわりの分身を消す
     blot: { warn: 1.0,
       aim: (e) => {

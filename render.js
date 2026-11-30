@@ -1,9 +1,9 @@
 // 描画担当。game.js が作った状態を読んで描くだけで、状態は書き換えない。
 
-import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261130180145';
-import { makeForms } from './forms.js?v=20261130180145';
-import { CONFIG } from './config.js?v=20261130180145';
-import { drawComet } from './events.js?v=20261130180145';
+import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261130183003';
+import { makeForms } from './forms.js?v=20261130183003';
+import { CONFIG } from './config.js?v=20261130183003';
+import { drawComet } from './events.js?v=20261130183003';
 const SK_DOOM = CONFIG.skill.doom.time;   // 死の宣告：倒れるまでの秒数（印の輪の減り方）
 
 function particleColor(pt, alpha = 1) {
@@ -1852,7 +1852,14 @@ export function createRenderer(canvas, view) {
       ctx.fillStyle = `rgba(${THEME.enemyRgbB}, ${fillA})`;
       ctx.strokeStyle = `rgba(${THEME.enemyRgbL}, ${lineA})`;
       ctx.lineWidth = 2;
-      if (w.k === 'circle') {
+      if (w.charge) {
+        // ため（範囲ではない）：輪がボスへ縮んでいく。中は塗らない
+        for (let j = 0; j < 2; j++) {
+          const q = (k + j * 0.5) % 1, rr = w.r * (1.5 - q * 0.9);
+          ctx.strokeStyle = `rgba(${THEME.enemyRgbL}, ${0.25 + 0.6 * q})`; ctx.lineWidth = 1.5 + q * 1.5;
+          ctx.beginPath(); ctx.arc(w.x, w.y, rr, 0, Math.PI * 2); ctx.stroke();
+        }
+      } else if (w.k === 'circle') {
         ctx.beginPath(); ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2); ctx.fill();
         ctx.setLineDash([7, 5]); ctx.lineDashOffset = -t * 30; ctx.stroke(); ctx.setLineDash([]);
         ctx.fillStyle = `rgba(${THEME.enemyRgbB}, ${0.18 + 0.12 * k})`; ctx.beginPath(); ctx.arc(w.x, w.y, w.r * k, 0, Math.PI * 2); ctx.fill();

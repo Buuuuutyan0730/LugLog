@@ -207,7 +207,7 @@ export const CONFIG = {
     every: 10,
     order: ['core', 'hunter', 'twin', 'clock', 'shade', 'comet', 'mirage', 'eclipse', 'abyss', 'shuhitsu'],   // 6〜10体目は見た目だけ（ready に入るまで、ふつうのフェーズのまま）
     ready: ['core', 'hunter', 'twin', 'clock', 'shade', 'comet', 'mirage', 'eclipse', 'abyss', 'shuhitsu'],          // 仕組みができているボス（ほかはまだ通常のフェーズのまま）
-    hpList: [4300, 7000, 7200],   // 1〜3体目のボスの体力（2体目ハンター：5600→7000）
+    hpList: [3700, 6000, 7200],   // 1〜3体目のボスの体力（1体目コア：4300→3700、2体目ハンター：7000→6000）
     hpPow: 3.06,              // 4体目からは 3体目の体力 ×（何体目 − 2）のこの乗。5体目（影）が約20万8千になる値（試したら1.8では35秒で倒せた）。
                               //   6万→20.8万→50万→99万→173万→278万→418万（前のボスとの伸びが 8.3倍→3.5倍→2.4倍→2.0倍… と、だんだん小さくなる）
     eliteCap: 0.3,            // 中ボスの体力の上限＝次に出てくるボスの体力のこの割合
@@ -230,24 +230,25 @@ export const CONFIG = {
     dmgGrow: 1.22,
     // 弾：何体目のボスかで、速さが shotSpeedGrow ずつ、輪の弾の数が shotCountGrow ずつ増える
     shotSpeedGrow: 0.05, shotCountGrow: 0.08,
-    core: { name: 'コア', radius: 42, y: 0.32, spin: 0.9, arms: 3, fireEvery: 0.16, bulletSpeed: 110, callEvery: 8, callCount: 3,
+    core: { name: 'コア', radius: 42, y: 0.32, spin: 0.9, arms: 3, fireEvery: 0.18, bulletSpeed: 110, callEvery: 8, callCount: 3,
             rageAt: 0.5, rageSpin: 1.5, rageArms: 5,
             moveSpeed: 55, moveTime: 1.6, spiralTime: 2.2, rageSpiralTime: 2.8, ringWays: 16, rageRingWays: 22, ringCount: 3, ringGap: 0.45, ringSpeed: 95, rageCallCount: 5, blastR: 120, blastDamage: 1.5, blastWays: 14 },   // 回る速さ／渦の本数／撃つ間隔／弾の速さ／追跡を呼ぶ間隔と数／HPがこの割合を切ると怒る（回る速さの倍・渦の本数）
-    hunter: { name: 'ハンター', radius: 30, y: 0.3, speed: 150, keep: 120, every: 3, windup: 0.8, rageWindup: 0.45, dashSpeed: 640, over: 60, maxLen: 340, recover: 0.6, rageAt: 0.5,
-              moveTime: 1.6, tripleWindup: 0.45, tripleLen: 0.6, fanWays: 5, fanSpread: 0.9, fanVolleys: 3, fanGap: 0.35, fanSpeed: 170,
-              landWays: 8, rageLandWays: 12, landSpeed: 130 },   // 突進して止まったとき、まわりにばらまく弾の数／怒ったとき／速さ
-    twin: { name: '双子', radius: 32, orbit: 150, spin: 0.45, follow: 60, every: 4, fan: 5, fanSpread: 0.55, bulletSpeed: 150,
+    hunter: { name: 'ハンター', radius: 30, y: 0.3, speed: 150, keep: 120, every: 3, windup: 0.9, rageWindup: 0.55, dashSpeed: 600, over: 60, maxLen: 340, recover: 0.6, rageAt: 0.5,
+              moveTime: 1.6, tripleWindup: 0.45, tripleLen: 0.6, fanSpread: 0.9, rageFanSpread: 1.0, fanLen: 260, fanDamage: 0.8,   // 扇の範囲攻撃：広さ（怒ったとき）／長さ／ダメージ（ぶつかったときの何倍か）
+             
+              landWays: 6, rageLandWays: 9, landSpeed: 130 },   // 突進して止まったとき、まわりにばらまく弾の数／怒ったとき／速さ
+    twin: { name: '双子', radius: 32, orbit: 150, spin: 0.45, follow: 60, every: 4, fanSpread: 0.55, fanLen: 220, fanDamage: 0.8, bulletSpeed: 150,
             rageSpin: 1.5, rageEvery: 2, rageWays: 8, revive: 8, reviveHp: 0.3,
             tetherOff: 1.7, tetherWarn: 0.8, tetherOn: 1.5, tetherWidth: 6, tetherDamage: 1.2,
             moveTime: 1.8, pincerSpeed: 480, pincerOver: 90 },
     clock: { name: '時計', radius: 36, y: 0.25, drift: 0.25, driftSpeed: 0.4, every: 5, windup: 1, sweep: 2, hand: 260, rageHand: 150, handWidth: 5, handDamage: 1.5,
              stopEvery: 15, rageStopEvery: 10, stop: 2, ways: 12, rings: [70, 140, 210], bulletSpeed: 130, rageAt: 0.5,
-             moveTime: 1.6, warpChance: 0.35, warpY: 0.4, tickRounds: 2, rageTickRounds: 3, tickGap: 0.09, tickSpeed: 120 },
+             moveTime: 1.6, warpChance: 0.35, warpY: 0.4, tickRounds: 2, rageTickRounds: 3, tickGap: 0.09, tickSpeed: 120, warpR: 80, warpDamage: 1.2 },   // 瞬間移動の着地の範囲攻撃：広さ／ダメージ
     // 彗星：画面を大きく回り、燃える尾を残す（尾は数秒残り、触れるとダメージ）／流星雨／近日点（真ん中ではじける）
     comet: { name: '彗星', radius: 30, y: 0.3, moveSpeed: 90, moveTime: 1.5, rageAt: 0.5,
              orbitTime: 2.4, orbitRx: 0.4, orbitRy: 0.4, tailLife: 5, rageTailLife: 7, tailWidth: 6, tailDamage: 1.0, innerScale: 0.55,
              rainCount: 5, rageRainCount: 8, rainR: 34, rainSpread: 140, rainDamage: 1.2,
-             periWays: 20, ragePeriWays: 28, periSpeed: 150 },
+             periR: 95, periDamage: 1.3 },   // 近日点：真ん中ではじける範囲の広さ／ダメージ
     // 蜃気楼：本物1体と偽物に分かれる（偽物には弾がすり抜ける・偽物も撃つ）／熱波（横の帯）／みんなで撃つ。近づくと逃げる
     mirage: { name: '蜃気楼', radius: 32, y: 0.3, moveSpeed: 80, moveTime: 1.6, rageAt: 0.5, copies: 3, rageCopies: 5,
               fleeDist: 150, fleeSpeed: 170, heatW: 22, heatOn: 0.6, heatDamage: 1.2, volleySpeed: 150, volleySpread: 0.3 },
@@ -260,10 +261,10 @@ export const CONFIG = {
     // 終筆（ラスボス）：体力で3段階。1 書く（墨の線が黒い分身になる）→ 2 塗りつぶす（分身を消す）→ 3 結び（大きな円を書き終えると画面全体に攻撃）
     shuhitsu: { name: '終筆', radius: 44, y: 0.28, moveSpeed: 70, moveTime: 1.5, stage2: 0.66, stage3: 0.33, shiftTime: 1.6,
                 strokeLen: 260, strokeTime: 1.2, inkMax: [3, 4, 4], inkHp: 0.6, inkR: 12, inkSpeed: 90, inkFireEvery: 2.2, inkShotSpeed: 130,
-                blotR: 70, blotDamage: 1.0, splashWays: 7, splashSpread: 1.0, splashSpeed: 160, ensoTime: 7, ensoR: 0.36, ensoDamage: 3 },
+                blotR: 70, blotDamage: 1.0, splashSpread: 1.0, splashLen: 240, splashDamage: 1.0, ensoTime: 7, ensoR: 0.36, ensoDamage: 3 },
     // hpMul：そのボスだけの体力の倍率（書かなければ1倍）
     shade: { name: '影', radius: 34, y: 0.3, delay: 2, speed: 200, every: 6, copy: 3, wait: 0.6, echoRadius: 11, echoHp: 0.5, rageEvery: 3, rageAt: 0.5,
-             moveTime: 1.8, traceTime: 1.6, traceWidth: 7, traceOn: 0.5, traceDamage: 1.0, blinkDist: 110, blinkWays: 10, blinkSpeed: 120 },
+             moveTime: 1.8, traceTime: 1.6, traceWidth: 7, traceOn: 0.5, traceDamage: 1.0, blinkDist: 90, blinkR: 100, blinkDamage: 1.2 },   // 消えて近くに現れる：本体からの距離／現れた場所の範囲攻撃の広さ／ダメージ
     // 影：本体の何秒前の場所を追うか・追う速さの上限／影の分身：間隔・なぞる秒数・動き出すまでの秒数・大きさ・体力（1秒に出る敵の体力の何倍）
     //   怒り：分身の間隔（2体ずつ。2体目は、さらにその前の同じ秒数をなぞる）／怒るHPの割合
     // 時計：左右にゆっくり動く幅（画面の幅の割合）と速さ／針：間隔・予告の秒数・1周の秒数・長さ（怒ると逆回りの短針も）・当たる太さ・ダメージ（体当たりの何倍）
