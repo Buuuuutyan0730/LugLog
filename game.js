@@ -1,11 +1,11 @@
 // ゲームの計算・動き担当。画面（canvas や HTML）には一切触れない。
 // 計算は 1秒に60回の一定の刻みで進める（分身の再現がズレないようにするため）
 
-import { CONFIG } from './config.js?v=20261130174210';
-import { spawnPop, stepParticle } from './pops.js?v=20261130174210';
-import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261130174210';
-import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261130174210';
-import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261130174210';
+import { CONFIG } from './config.js?v=20261130180145';
+import { spawnPop, stepParticle } from './pops.js?v=20261130180145';
+import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261130180145';
+import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261130180145';
+import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261130180145';
 
 export const DT = 1 / 60;
 const T = CONFIG.tuning;
@@ -1054,7 +1054,7 @@ export function createGame() {
       old.lingered = true; old.fade = evoOr('lingering', SK.lingering.time, SK.lingering.kiwami); s.fading.push(old);
     }
     // 継承：次に描く分身へ
-    if (skLv('inherit')) s.nextInherit = Math.max(s.nextInherit || 0, Math.min(inheritCap(), (old.inherit || 0) + evoOr('inherit', SK.inherit.rate, SK.inherit.kiwami)));
+    if (skLv('inherit')) s.lineage = Math.min(inheritCap(), (s.lineage || 0) + evoOr('inherit', SK.inherit.rate, SK.inherit.kiwami));   // 受け継ぎの力がたまる
     // 遺志：一番近い敵へ突っ込む
     if (skLv('lastwill')) {
       const t = nearestEnemy(old, Math.hypot(s.world.w, s.world.h));
@@ -1069,7 +1069,7 @@ export function createGame() {
     }
   }
   function onGhostBorn(g) {
-    if (skLv('inherit') && s.nextInherit > 0) { g.inherit = s.nextInherit; s.nextInherit = 0; s.dnums.push({ x: g.x, y: g.y - 30 * s.zoom, text: `継承 +${Math.round(g.inherit * 100)}%`, kind: 'aim', t: 1.2, max: 1.2 }); }
+    if (skLv('inherit') && s.lineage > 0) { g.inherit = s.lineage; s.dnums.push({ x: g.x, y: g.y - 30 * s.zoom, text: `継承 +${Math.round(g.inherit * 100)}%`, kind: 'aim', t: 1.2, max: 1.2 }); }
     // 合体：線の始めか終わりに分身がいれば、まとまる
     if (skLv('merge')) {
       const a = g.clip[0], b = g.clip[g.clip.length - 1], R = SK.merge.reach * s.zoom;
@@ -1215,10 +1215,10 @@ export function createGame() {
     if (skLv('luckchain') && !g.goldG && s.ghosts.some((o) => o.goldG)) m *= 1 + evoOr('luckchain', SK.luckchain.buff, SK.luckchain.kiwami);
     if (hasTrait(g, 'big')) m *= SK.fatewheel.bigPower;
     if (g.inherit) m *= 1 + g.inherit;
-    if (g.mergeN) m *= 1 + evoOr('merge', SK.merge.bonus, SK.merge.kiwami);
+    if (g.mergeN) m *= 1 + evoOr('merge', SK.merge.bonus, SK.merge.kiwami) * Math.min(SK.merge.maxN, g.mergeN);   // まとまった数だけ強く（3回分まで）
     if (skLv('nestle')) {
       const d = Math.hypot(g.x - s.player.x, g.y - s.player.y), R = nestleReach();
-      if (d < R) m *= 1 + lvOf('nestle', SK.nestle.max, SK.nestle.per) * (skLv('oneness') ? 1 : 1 - d / R);
+      if (d < R) m *= 1 + lvOf('nestle', SK.nestle.max, SK.nestle.per) * (skLv('oneness') ? 1 : 1 - 0.5 * d / R);   // 近いほど強い（ふちでも半分）。一心同体ならどこでも最大
     }
     if (skLv('armorweight') && skLv('heavyarmor')) m *= 1 + (s.st.evo.armorweight ? SK.armorweight.kiwami : lvOf('armorweight', SK.armorweight.buff, SK.armorweight.per));
     if (skLv('veteran') && g.phases) m *= 1 + Math.min(s.st.evo.veteran ? SK.veteran.kiwamiCap : lvOf('veteran', SK.veteran.cap, SK.veteran.capLv), g.phases * evoOr('veteran', SK.veteran.per, SK.veteran.kiwamiPer));
@@ -1340,8 +1340,26 @@ export function createGame() {
     if (sh && sh.isEcho && skLv('timelag')) e.lagT = evoOr('timelag', SK.timelag.time, SK.timelag.kiwami);
     if (sh) e.lastIdx = sh.idx;
   }
+  // 百鬼夜行・大傀儡師：ときどき強い敵をしばらく傀儡にする（終わると元に戻る）
+  function updatePuppetMasters() {
+    if (skLv('hyakki')) {
+      s.hyakkiCd = (s.hyakkiCd == null ? SK.hyakki.every : s.hyakkiCd) - DT;
+      if (s.hyakkiCd <= 0) { s.hyakkiCd = SK.hyakki.every; const list = strongest(SK.hyakki.count); if (list.length) { for (const e of list) turnPuppet(e, SK.hyakki.time); s.banner = { text: '百鬼夜行', sub: '', t: 1 }; } }
+    }
+    if (skLv('puppeteer')) {
+      s.puppeteerCd = (s.puppeteerCd == null ? SK.puppeteer.every : s.puppeteerCd) - DT;
+      if (s.puppeteerCd <= 0) { s.puppeteerCd = SK.puppeteer.every; const e = strongest(1)[0]; if (e) { turnPuppet(e, SK.puppeteer.time); s.banner = { text: '大傀儡師', sub: '', t: 1 }; } }
+    }
+  }
+  // 手綱：本体の近くの分身は、本体と同じ敵を狙う
+  function reinsTarget(g) {
+    if (!skLv('reins') || !skLv('nestle') || !nearPlayer(g)) return null;
+    const t = nearestEnemy(s.player, range());
+    return t && Math.hypot(t.x - g.x, t.y - g.y) < range() * evoOr('reins', 1, 2) ? t : null;
+  }
   function updateNewRoads() {
     if (s.over) return;
+    updatePuppetMasters();
     by('puppet', updatePuppets);
     by('puppet', updateReborns);
     updateThreads();
@@ -2566,7 +2584,9 @@ export function createGame() {
 
   // 一番古い分身を押し出す。ラストスタンドがあれば、消えずにしばらく戦い続ける
   function evictOldest(fx = true) {
-    const old = s.ghosts.shift();
+    // 大樹：一番古い分身（大樹）は押し出さず、その次に古い分身を押し出す
+    const keepTree = skLv('bigtree') && s.ghosts.length > 1 && !s.ghosts[0].echo;
+    const old = keepTree ? s.ghosts.splice(1, 1)[0] : s.ghosts.shift();
     if (old.donateCost && skLv('kin')) {
       healPlayer(old.donateCost * (SK.kin.base + SK.kin.per * (skLv('kin') - 1)) * (s.st.evo.kin ? SK.kin.kiwami : 1));
       ring(s.player.x, s.player.y, s.player.r, s.player.r * 2, 0.25, 'blood', 0, 2);
@@ -3152,7 +3172,7 @@ export function createGame() {
       for (const g of shooters) {
         g.fireCd -= DT;
         if (g.fireCd <= 0) {
-          const t = nearestEnemy(g, range());
+          const t = reinsTarget(g) || nearestEnemy(g, range());
           if (t) { ghostFire(g, t, g.power); g.fireCd = G.fireInterval / (s.st.ghostRate * comboMul() * rateMul * newGhostRate(g)); }
         }
       }
@@ -5648,5 +5668,12 @@ export function createGame() {
     }
     s.bossIntro = s.bossPhase ? s.bossIntro : null;
   }
-  return { state: s, step, reset, chooseSkill, reroll, debugClearPhase, debugAdvance, firstPick, startTutorial, startBossTest, testAutoRest, endBossTest, eventApi, finishEvent, finishEnding, endingData };
+  // 見本用：決めた点を通る線を描いたことにして、分身を生む
+  function debugStroke(path) {
+    if (!path || path.length < 2) return;
+    let len = 0; for (let i = 1; i < path.length; i++) len += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+    s.record.path = path.map((q) => ({ x: q.x, y: q.y })); s.record.length = len; s.record.active = true;
+    finishStroke();
+  }
+  return { debugStroke, state: s, step, reset, chooseSkill, reroll, debugClearPhase, debugAdvance, firstPick, startTutorial, startBossTest, testAutoRest, endBossTest, eventApi, finishEvent, finishEnding, endingData };
 }

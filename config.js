@@ -474,8 +474,8 @@ export const CONFIG = {
     timelag: { time: 1, kiwami: 2, slow: 0.4 },                      // 時差：残響の弾が当たった敵が遅くなる秒数／極／遅くなる割合
     memory: { delay: 1, radius: 35, kiwami: 2, power: 2 },          // 記憶：倒れた場所に時の歪みが出るまで／広さ／極の広さの倍率／威力（本体の攻撃力×）
     rebirth: { chance: 0.3, delay: 1.5 },                            // 輪廻：倒した敵が戻ってくる割合／戻るまでの秒数（戻った敵はかけら2倍）
-    instant: { time: 3, kiwami: 5, mul: 2, per: 0.1 },              // 刹那：波が現れてからの秒数／極／分身の攻撃力の倍率／Lvごと
-    firstmove: { ofPower: 0.25, per: 0.05 },                         // 先手：現れた瞬間に入るダメージ（分身全員の攻撃力の合計×）／Lvごと
+    instant: { time: 3, kiwami: 5, mul: 1.5, per: 0.05 },              // 刹那：波が現れてからの秒数／極／分身の攻撃力の倍率／Lvごと
+    firstmove: { ofPower: 0.08, per: 0.02 },                         // 先手：現れた瞬間に入るダメージ（分身全員の攻撃力の合計×）／Lvごと
     sweep: { buff: 0.3, kiwami: 0.6 },                               // 一掃：刹那の間に全滅させたときの攻撃力の上がり方（次の波まで）
     silence: { heal: 0.05, kiwami: 0.1 },                            // 静寂：波と波の間、毎秒回復するHP（最大HPの割合）
     flashkill: { ofHp: 0.15 },                                       // 瞬殺：波が現れた瞬間のダメージ（最大体力の割合。分身の攻撃力が上がるほど、2倍まで増える）
@@ -503,17 +503,17 @@ export const CONFIG = {
     heavenluck: { chance: 0.5 },                                      // 天運：金色の分身が生まれる確率
     // ===== 絆の道 =====
     lingering: { time: 5, kiwami: 10 },                               // 名残：押し出された分身が残る秒数
-    inherit: { rate: 0.2, kiwami: 0.4, cap: 1 },                     // 継承：受け継ぐ割合／極／上限
+    inherit: { rate: 0.15, kiwami: 0.25, cap: 1 },                    // 継承：分身が押し出されるたびにたまる受け継ぎの力（そのあと描く分身みんなが、たまった分だけ強い）／極／上限
     lineage: { size: 0.5, kiwami: 1 },                               // 血統：受け継いだ分だけ弾が大きくなる割合
-    lastwill: { power: 3, kiwami: 6 },                               // 遺志：突っ込む威力（その分身の攻撃力×）
+    lastwill: { power: 6, kiwami: 12 },                               // 遺志：突っ込む威力（その分身の攻撃力×）
     familytree: { rate: 0.5, kiwami: 1 },                            // 家系図：受け継いだ分だけ撃つ速さが上がる割合
     eternity: { cap: 2 },                                             // 永劫：受け継ぎの上限
-    nestle: { reach: 120, max: 0.2, per: 0.05, kiwamiReach: 2 },   // 寄り添い：本体からこの距離の中の分身が強くなる／最大の上がり方／Lvごと／極の広さの倍率
+    nestle: { reach: 150, max: 0.3, per: 0.05, kiwamiReach: 2 },   // 寄り添い：本体からこの距離の中の分身が強くなる／最大の上がり方／Lvごと／極の広さの倍率
     reins: {},                                                        // 手綱：本体の近くの分身は、本体と同じ敵を狙う
     cover: { cut: 0.1, kiwami: 0.2 },                                // 肩代わり：本体の近くに分身がいると、受けるダメージが減る割合
     cheer: { rate: 0.15, kiwami: 0.3 },                              // 励まし：本体が動いている間、分身の撃つ速さ
     oneness: { reach: 2 },                                            // 一心同体：寄り添いの広さの倍率（その中では最大まで強くなる）
-    merge: { reach: 40, bonus: 0.3, kiwami: 0.6 },                   // 合体：描いた線の始めか終わりがこれより近い分身とまとまる／強さの上がり方
+    merge: { reach: 40, bonus: 0.3, kiwami: 0.6, maxN: 3 },                   // 合体：描いた線の始めか終わりがこれより近い分身とまとまる／強さの上がり方
     splitart: { time: 4 },                                            // 分身術：押し出された合体分身が、元の数の分身に分かれて戦う秒数
     stackshot: { max: 4, per: 0.6, kiwami: 0.2 },                    // 重ね撃ち：合体した数だけ足して撃つ弾（上限）／1発の威力の割合／極で全体の威力 +
     harmony: { reach: 25, dps: 0.5, kiwami: 2 },                     // 融和：合体した分身のまわりの広さ／毎秒のダメージ（その分身の攻撃力×）／極
@@ -536,12 +536,12 @@ export const CONFIG = {
     citadel: { per: 0.1 },                                            // 金城鉄壁：止まっている1秒ごとに減る割合が増える（上限まで）
     // ===== 育成の道 =====
     veteran: { per: 0.1, kiwamiPer: 0.15, cap: 0.3, capLv: 0.05, kiwamiCap: 0.75 },   // 古株：1フェーズ生き残るごとの攻撃力／極／上限（Lvごとに増える）／極の上限
-    bigtree: { per: 0.12, cap: 0.6, kiwamiCap: 1, size: 0.06, sizeCap: 0.3 },   // 大樹：一番古い分身がフェーズごとに強くなる割合／上限／極／大きさの増え方と上限
+    bigtree: { per: 0.2, cap: 0.6, kiwamiCap: 1, size: 0.06, sizeCap: 0.3 },   // 大樹：一番古い分身がフェーズごとに強くなる割合／上限／極／大きさの増え方と上限
     rings: { per: 0.1, cap: 1.5, kiwami: 2 },                        // 年輪：大樹の弾の大きさ
     sunbeam: { reach: 80, heal: 0.03, kiwami: 0.06 },               // 木漏れ日：大樹の近くでの回復
     harvestfruit: { shards: 1, kiwami: 2 },                          // 実り：大樹が倒した敵のかけら
     worldtree: { reach: 100 },                                       // 世界樹：大樹の近くの分身も同じだけ強くなる
-    exp: { per: 5, buff: 0.1, max: 5, kiwamiMax: 8 },                // 経験：何体倒すとLvが上がるか／1Lvの攻撃力／上限
+    exp: { per: 4, buff: 0.12, max: 5, kiwamiMax: 8 },                // 経験：何体倒すとLvが上がるか／1Lvの攻撃力／上限
     mentor: { share: 0.5, kiwami: 1 },                                // 師弟：新しい分身が始めるLv（一番高いLvの割合）
     mastery: { rate: 0.05, kiwami: 0.1 },                             // 熟練：Lvごとの撃つ速さ
     showtime: { radius: 45, power: 2, kiwami: 2 },                   // 見せ場：Lvが上がったときの衝撃波

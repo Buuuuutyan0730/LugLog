@@ -2,20 +2,19 @@
 // ゲームの計算は止めたまま、作り物の状態を描画と画面表示に渡すだけ。
 // 仕組みをつなぐときは、ここで作っている形（e.status・state.boss・カードの中身）を game.js が作るようにする。
 
-import { BOOSTS, CURSES } from './talents.js?v=20261130174210';
-import { CONFIG } from './config.js?v=20261130174210';
-import { SKILL_ROADS } from './skilldefs.js?v=20261130174210';
-import { NEW_SKILL_ROADS, NEW_SKILL_DESC } from './newskills.js?v=20261130174210';
-import { createScreens, SCREEN_TABS, SOUND_TABS, LIVE_BG, ITEM_TABS } from './screens.js?v=20261130174210';
-import { GACHA_POOL } from './skins.js?v=20261130174210';
-import { createGame } from './game.js?v=20261130174210';
-import { TUTO_STEPS, TUTO_INTRO } from './tutorial.js?v=20261130174210';
-import { createGachaFx } from './gachafx.js?v=20261130174210';
-import { createEndingFx, sampleTrails } from './endingfx.js?v=20261130174210';
-import { createEventFx } from './eventfx.js?v=20261130174210';
-import { createEventUI } from './eventui.js?v=20261130174210';
-import { playBgm, bgmNow } from './bgm.js?v=20261130174210';
-import { EVENTS } from './events.js?v=20261130174210';
+import { BOOSTS, CURSES } from './talents.js?v=20261130180145';
+import { CONFIG } from './config.js?v=20261130180145';
+import { SKILL_ROADS } from './skilldefs.js?v=20261130180145';
+import { createScreens, SCREEN_TABS, SOUND_TABS, LIVE_BG, ITEM_TABS } from './screens.js?v=20261130180145';
+import { GACHA_POOL } from './skins.js?v=20261130180145';
+import { createGame } from './game.js?v=20261130180145';
+import { TUTO_STEPS, TUTO_INTRO } from './tutorial.js?v=20261130180145';
+import { createGachaFx } from './gachafx.js?v=20261130180145';
+import { createEndingFx, sampleTrails } from './endingfx.js?v=20261130180145';
+import { createEventFx } from './eventfx.js?v=20261130180145';
+import { createEventUI } from './eventui.js?v=20261130180145';
+import { playBgm, bgmNow } from './bgm.js?v=20261130180145';
+import { EVENTS } from './events.js?v=20261130180145';
 
 const W = 360, H = 532;
 const rOf = (hp) => 2.2 * Math.sqrt(hp); // 半径＝2.2×√体力
@@ -620,17 +619,6 @@ function buildTrapForms() {
   return formScene({ trapCells, labels });
 }
 
-// 新しい7系統のカード見本（系統ごとに、入口・型1の目覚め・型1の奥義の3枚）
-const NEW_CARD_SETS = Object.fromEntries(NEW_SKILL_ROADS.map((r) => {
-  const pick = [r.skills[0], r.skills[1], r.skills[5]];
-  const rar = { 入口: 'normal', 目覚め: 'rare', 奥義: 'super' };
-  return ['nc_' + r.id, {
-    title: 'NEW ROAD', sub: `新しい系統：${r.name}（入口・目覚め・奥義）`,
-    cards: pick.map((k) => ({ kind: 'skill', sub: k.kind, road: r.name, color: 'ghost', icon: 'sk_' + k.id, rarity: rar[k.kind],
-      name: k.name, ...(k.kind === '奥義' ? { max: 1 } : { lv: 0, gain: 1, max: 5 }), desc: NEW_SKILL_DESC[k.id] || '' })),
-  }];
-}));
-
 // カードの見本
 const CARD_SETS = {
   bodycards: {
@@ -812,12 +800,36 @@ const OUGI_FX = [
   return { ...o, name: list[at].name, skills };
 });
 const OUGI_EVERY = 3.5;   // 見本では、この秒数ごとに発動させる
+// 新しい7系統の型の見本：入口・目覚め・分岐2つ・両立・奥義を Lv3 で持たせて、本物のゲームを動かす
+//   cd：奥義の待ち時間（見本では OUGI_EVERY ごとに0にする）。hp：HPの割合（血の道・守の道の見本で、HPが少ないときの動きを見せる）
+const NEW_ROAD_IDS = ['blood', 'puppet', 'time', 'luck', 'bond', 'guard', 'grow'];
+const NEW_FX_EXTRA = {
+  bloodshot: { cd: 's.bloodCd', hp: 0.45 }, frenzy: { hp: 0.25 }, donate: {},
+  dominate: { cd: 's.hyakkiCd' }, reborn: { init: (s) => { s.rebornN = 24; } }, bind: { cd: 's.puppeteerCd' },
+  echo: {}, instant: {}, aging: {},
+  roulette: { cd: 's.allwinCd' }, lottery: { cd: 's.jackCd' }, fatewheel: { cd: 's.whimCd' },
+  inherit: {}, nestle: {}, merge: { cd: 's.megaCd' },
+  heavyarmor: {}, grit: { hp: 0.25 }, unmoving: {},
+  bigtree: { init: (s) => { for (const g of s.ghosts) g.phases = 3; } }, exp: {}, sprout: {},
+};
+const NEW_FX = SKILL_ROADS.filter((r) => NEW_ROAD_IDS.includes(r.id)).flatMap((road) => {
+  const list = road.skills, out = [];
+  list.forEach((k, i) => {
+    if (k.kind !== '目覚め') return;
+    const skills = {};
+    if (list[0].kind === '入口') skills[list[0].id] = { lv: 3 };
+    for (let j = i; j < list.length && (j === i || list[j].kind !== '目覚め'); j++) skills[list[j].id] = { lv: 3 };
+    const ex = NEW_FX_EXTRA[k.id] || {};
+    out.push({ id: 'nr_' + k.id, name: `${road.name}：${k.name}`, skills, cd: ex.cd || 's.__none', hp: ex.hp, init: ex.init });
+  });
+  return out;
+});
 
 export const CATS = [
-  { id: 'card', label: 'カード', tabs: [['rarity', 'レア度'], ['mythic', 'ミシック'], ['curse', 'カース'], ['ghostcards', '巨像'], ['swarmcards', '群体1'], ['swarmcards2', '群体2'], ['turretcards', '砲台1'], ['turretcards2', '砲台2'], ['guardcards', '守護1'], ['guardcards2', '守護2'], ['bodycards', '本体1'], ['bodycards2', '本体2'], ...NEW_SKILL_ROADS.map((r) => ['nc_' + r.id, '新：' + r.name])] },
+  { id: 'card', label: 'カード', tabs: [['rarity', 'レア度'], ['mythic', 'ミシック'], ['curse', 'カース'], ['ghostcards', '巨像'], ['swarmcards', '群体1'], ['swarmcards2', '群体2'], ['turretcards', '砲台1'], ['turretcards2', '砲台2'], ['guardcards', '守護1'], ['guardcards2', '守護2'], ['bodycards', '本体1'], ['bodycards2', '本体2']] },
   { id: 'screens', label: '画面づくり', tabs: SCREEN_TABS },
   { id: 'sound', label: '音', tabs: SOUND_TABS },
-  { id: 'ui', label: '画面', tabs: [['owned', '取得一覧'], ['icons', 'アイコン'], ['newicons', '新スキル']] },
+  { id: 'ui', label: '画面', tabs: [['owned', '取得一覧'], ['icons', 'アイコン']] },
   { id: 'enemy', label: '敵', tabs: [['enemies', '種類'], ['battle', '状態']] },
   { id: 'boss', label: 'ボス', tabs: [['bcore', 'コア'], ['bhunter', 'ハンター'], ['btwin', '双子'], ['bclock', '時計'], ['bclockstop', '時間停止'], ['bshade', '影'], ['bcomet', '彗星'], ['bmirage', '蜃気楼'], ['beclipse', '日蝕'], ['babyss', '深淵'], ['bshuhitsu', '終筆'], ['bshuhitsu3', '終筆の段階'], ['belite', '中ボス']] },
   { id: 'body', label: '本体', tabs: [['bodyforms', '本体の形'], ['orbitforms', '衛星'], ['harvestforms', '収穫']] },
@@ -828,6 +840,7 @@ export const CATS = [
   { id: 'event', label: 'できごと', tabs: [['ev_comet', 'コメット'], ...EVENTS.filter((e) => CONFIG.events.ready.includes(e.id)).map((e) => ['ev_' + e.id, e.name])] },
   { id: 'show', label: '演出', tabs: [['fx_g1', 'ガチャ1回'], ['fx_gup', '昇格'], ['fx_gssr', 'SSR'], ['fx_g10', 'ガチャ10回'], ['fx_bossin', 'ボス登場'], ['fx_finalin', 'ラスボス登場'], ['fx_bossdown', 'ボス撃破']] },
   { id: 'ougi', label: '奥義', tabs: OUGI_FX.map((o) => ['og_' + o.id, o.name]) },
+  { id: 'newroad', label: '新スキル', tabs: NEW_FX.map((o) => ['og_' + o.id, o.name]) },
   { id: 'mode', label: '描く／動く', tabs: [['md_move', '動くモード'], ['md_draw', '描くモード']] },
   { id: 'tuto', label: 'チュートリアル', tabs: [['tu_0', 'はじめに']].concat(TUTO_STEPS.map((_, i) => ['tu_' + (i + 1), `手順${i + 1}`]), [['tu_ok', 'できた']]) },
 ];
@@ -875,7 +888,7 @@ export function createPreview(hud) {
   // 奥義の見本で動かす本物のゲーム
   let og = null;
   function startOugi(id) {
-    const o = OUGI_FX.find((x) => 'og_' + x.id === id);
+    const o = [...OUGI_FX, ...NEW_FX].find((x) => 'og_' + x.id === id);
     const g = createGame(), s = g.state;
     const inp = (held, x = 180, y = 330) => ({ held, pointer: held ? { x, y } : null, isTouch: false, dx: 0, dy: 0, keyX: 0, keyY: 0 });
     g.step(inp(true));
@@ -883,6 +896,7 @@ export function createPreview(hud) {
     s.skills = JSON.parse(JSON.stringify(o.skills));
     s.choices = [{ id: 'atk', kind: 'boost', rarity: 'normal' }]; g.chooseSkill(0);
     og = { o, g, inp, t: 0, next: 1e9 };
+    if (o.init) { for (let k = 0; k < 60; k++) stepOugi(); o.init(s); }
     for (let k = 0; k < 60 * 6; k++) stepOugi();   // 先に6秒進めて、敵と分身をそろえておく
     og.next = og.t + 0.5;
   }
@@ -891,7 +905,13 @@ export function createPreview(hud) {
     if (s.mode === 'select' || s.mode === 'returning') { s.choices = [{ id: 'atk', kind: 'boost', rarity: 'normal' }]; g.chooseSkill(0); }
     og.t += 1 / 60;
     if (og.t >= og.next) { og.next = og.t + OUGI_EVERY; const [who, key] = o.cd.split('.'); (who === 'p' ? s.player : s)[key] = 0.001; }
-    s.player.inv = 99; s.hp = s.maxHp;
+    s.player.inv = 99; s.hp = s.maxHp * (o.hp || 1);
+    // 1.6秒ごとに、本体のまわりに短い線を描いたことにして分身を生む（見本ではタッチの代わりに直接置く）
+    if (Math.floor(og.t / 1.6) !== Math.floor((og.t - 1 / 60) / 1.6)) {
+      const p0 = s.player, a0 = og.t * 1.7, path = [];
+      for (let i = 0; i <= 24; i++) { const a = a0 + i * 0.09; path.push({ x: Math.min(340, Math.max(20, p0.x + Math.cos(a) * (60 + i * 2))), y: Math.min(480, Math.max(60, p0.y + Math.sin(a) * (60 + i * 2))) }); }
+      g.debugStroke(path);
+    }
     // 指は本体の少し先を回る（押し始めは本体の上から。離すと分身が生まれる）
     const c = og.t % 1.6, held = c < 1.4, a = og.t * 2.5, r = c < 0.07 ? 0 : 70, p = s.player;
     g.step(inp(held, Math.min(330, Math.max(30, p.x + Math.cos(a) * r)), Math.min(470, Math.max(60, p.y + Math.sin(a) * r))));
@@ -974,9 +994,8 @@ export function createPreview(hud) {
     else if (id === 'ghostcards') hud.showSample(CARD_SETS.ghostroad.title, CARD_SETS.ghostroad.sub, CARD_SETS.ghostroad.cards);
     else if (id === 'owned') { hud.hideSample(); hud.showOwnedSample(OWNED); }
     else if (id === 'icons') { hud.hideSample(); hud.showIconSample(BOOSTS, CURSES, SKILL_ROADS); }
-    else if (id === 'newicons') { hud.hideSample(); hud.showIconSample([], [], NEW_SKILL_ROADS); }
     else {
-      const set = CARD_SETS[id] || NEW_CARD_SETS[id];
+      const set = CARD_SETS[id];
       hud.showSample(set.title, set.sub, set.cards);
     }
     marks.attachDom(id);

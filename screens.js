@@ -1,21 +1,21 @@
 // ゲームの外の画面（ホーム・遊び方・一時停止・設定・結果・図鑑・プロフィールなど）の見た目。
 //   同じ作りを、本物の画面（menus.js が本当の記録を渡す）と見本（MOCK の仮の数字）の両方で使う。
 //   押せる部品には data-act（何をするか）を付ける。見本では押しても何も起きない
-import { iconSvg, snapIcons } from './icons.js?v=20261130174210';
-import { SKILL_ROADS, SKILL_TEXT } from './skilldefs.js?v=20261130174210';
-import { CONFIG } from './config.js?v=20261130174210';
-import { COLOR_SETS, BACKGROUNDS, AVATAR_ITEMS, GACHA, GACHA_POOL } from './skins.js?v=20261130174210';
-import { POP_STYLES } from './pops.js?v=20261130174210';
-import { TITLES, titleChip } from './titles.js?v=20261130174210';
-import { FRAMES, frameHtml, frameOf } from './frames.js?v=20261130174210';
-import { titleOf } from './titles.js?v=20261130174210';
+import { iconSvg, snapIcons } from './icons.js?v=20261130180145';
+import { SKILL_ROADS, SKILL_TEXT } from './skilldefs.js?v=20261130180145';
+import { CONFIG } from './config.js?v=20261130180145';
+import { COLOR_SETS, BACKGROUNDS, AVATAR_ITEMS, GACHA, GACHA_POOL } from './skins.js?v=20261130180145';
+import { POP_STYLES } from './pops.js?v=20261130180145';
+import { TITLES, titleChip } from './titles.js?v=20261130180145';
+import { FRAMES, frameHtml, frameOf } from './frames.js?v=20261130180145';
+import { titleOf } from './titles.js?v=20261130180145';
 // ランキングの見本（見た目だけ）
 const RK = (rows) => rows.map(([name, icon, frame, title, phase, score], i) => ({ rank: i + 1, name, icon, frame, title, phase, score }));
 const RANK_MOCK = {
   week: { list: RK([['ねこまる', 'cat', 'f_ssr1', 't_ssr1', 61, 412800], ['Sora', 'b_hunter', 'f_sr4', 't_sr1', 58, 389120], ['いちご大福', 'sakura', 'f_sr3', 't_r4', 55, 351900], ['kei', 'robot', 'f_r6', 't_n12', 51, 298440], ['のーとん', 'note', 'f_none', '', 49, 270010], ['みずいろ', 'drop', 'f_n8', 't_r2', 47, 251300], ['Bob', 'a2', 'f_r9', 't_n2', 45, 233870], ['ぺんぎん', 'fish', 'f_sr2', 't_sr5', 44, 219500], ['あおい', 'leaf', 'f_n7', '', 42, 201200], ['ゆう', 'a0', 'f_none', 't_n1', 40, 188000]]), me: { rank: 128, name: 'ほしのこ', icon: 'a0', frame: 'f_r1', title: 't_n5', phase: 42, score: 128400 } },
   all: { list: RK([['Sora', 'b_hunter', 'f_sr4', 't_sr1', 88, 1204300], ['ねこまる', 'cat', 'f_ssr1', 't_ssr1', 81, 998200], ['kei', 'robot', 'f_r6', 't_n12', 77, 871000], ['いちご大福', 'sakura', 'f_sr3', 't_r4', 70, 702500], ['Bob', 'a2', 'f_r9', 't_n2', 66, 655000], ['みずいろ', 'drop', 'f_n8', 't_r2', 61, 588100]]), me: { rank: 342, name: 'ほしのこ', icon: 'a0', frame: 'f_r1', title: 't_n5', phase: 42, score: 128400 } },
 };
-import { DAILY_BONUS, ACHIEVEMENTS, fmtN } from './missions.js?v=20261130174210';
+import { DAILY_BONUS, ACHIEVEMENTS, fmtN } from './missions.js?v=20261130180145';
 // ミッションの見本（見た目だけ）：途中・達成・受け取り済みを並べる
 const MISSION_MOCK = {
   daily: [
@@ -26,10 +26,10 @@ const MISSION_MOCK = {
   bonus: 'yet',
   ach: { phase: { now: 23, got: 1 }, kills: { now: 3120, got: 1 }, bosses: { now: 2, got: 2 }, ghosts: { now: 640, got: 0 }, plays: { now: 14, got: 0 }, score: { now: 48210, got: 1 }, skills: { now: 41, got: 0 }, items: { now: 37, got: 0 }, pulls: { now: 120, got: 2 } },
 };
-import { skinImage, unitImage, bgImage, popImage } from './skinshot.js?v=20261130174210';
-import { iconArtSvg } from './iconart.js?v=20261130174210';
-import { COMMON_SOUNDS, playSound } from './audio.js?v=20261130174210';
-import { SONG_LIST, playBgm, stopBgm, bgmNow, setFinalLevel, finalLevelNow } from './bgm.js?v=20261130174210';
+import { skinImage, unitImage, bgImage, popImage } from './skinshot.js?v=20261130180145';
+import { iconArtSvg } from './iconart.js?v=20261130180145';
+import { COMMON_SOUNDS, playSound } from './audio.js?v=20261130180145';
+import { SONG_LIST, playBgm, stopBgm, bgmNow, setFinalLevel, finalLevelNow } from './bgm.js?v=20261130180145';
 
 export const SCREEN_TABS = [
   ['s_load', '読み込み'], ['s_home', 'ホーム'], ['s_howto', '遊び方'], ['s_pause', '一時停止'], ['s_settings', '設定'],
@@ -135,6 +135,8 @@ export const HOWTO_LAST = HOWTO.length - 1;
 
 // お知らせ（新しい順）。新しく足したら一番上に入れる
 export const NEWS = [
+  ['更新', '11/30', '新しいスキル7系統（112個）', '血・傀儡・時・運・絆・守・育成の7つの系統が増えて、スキルは全部で227個になりました。HPを使って強くなる、倒した敵が味方になる、サイコロやくじで強くなる、など、今までにない遊び方ができます。'],
+  ['更新', '11/29', '敵が波でまとめて現れるように', '敵は画面の中に浮かび上がってから、まとめて現れます。全部倒すと、少しして次の波が来ます。分身はフェーズをまたいで残るようになりました。'],
   ['更新', '11/23', 'ver 1.1.0　新しいボス5体と最後のボス', 'フェーズ60〜100に、彗星・蜃気楼・日蝕・深淵、そして最後のボス「終筆」が登場しました。どのボスも、技と技の合間にねらい撃ちをしてくるようになりました。ハンターは突進して止まるたびに弾をばらまきます。'],
   ['更新', '11/23', '描くモードと動くモード', 'タップで「描くモード」と「動くモード」を切り替えられるようになりました。線を描けるのは描くモードのときだけで、遅くなり、受けるダメージも増えます。まっすぐな線ほど、仲間の弾がよく当たって強くなります（命中0%で0.5倍、100%で1.2倍）。'],
   ['更新', '11/23', 'チュートリアルができました', '初めて遊ぶときは、チュートリアルで線の描き方・モードの切り替え・カードの選び方を練習できます。遊び方の画面からも、いつでも遊べます。'],
