@@ -450,5 +450,106 @@ export const CONFIG = {
     rage: { per: 0.1, perLv: 0.02, kiwami: 0.2, time: 3, max: 5 },  // 激昂：1回の攻撃力の上がり方／Lvごと／極の1回の上がり方／続く秒数／重なる上限
     painmem: { ratio: 0.5, cap: 0.5, time: 10, kiwami: 2 },         // 痛みの記憶：受けたダメージ（最大HPの割合）×この値だけ上がる／上限／次のフェーズの始めに続く秒数／極で上がり方と上限が倍
     shura: { cap: 0.3, mul: 1.5 },                                   // 修羅：HPがこれより上に戻らない／狂化の上がり方の倍率
+    // ===== 傀儡の道（倒した敵が味方になる） =====
+    puppet: { chance: 0.1, per: 0.03, time: 8, kiwamiTime: 15, power: 1, hitEvery: 0.4, speed: 1.3, max: 12 },   // 傀儡：倒した敵が傀儡になる確率／Lvごと／続く秒数／極の秒数／体当たりの威力（本体の攻撃力×）／当たり直す間隔／動く速さ（元の敵の倍）／同時にいられる数
+    dominate: { power: 1.5, per: 0.1, shotEvery: 1, kiwami: 2 },  // 支配：元の戦い方で戦う。体当たりの威力の倍率／Lvごと／撃つ敵が撃つ間隔／極の強さの倍率
+    crowd: { need: 5, rate: 0.3, kiwami: 0.6 },                    // 群衆：この数以上いると、全員の攻撃の速さ +rate
+    elitepup: { time: 30, kiwamiTime: 60, power: 3 },              // 精鋭：中ボスは必ず傀儡になる。続く秒数／極の秒数／強さの倍率
+    meatwall: { cost: 1, reach: 6 },                                // 肉の壁：傀儡が敵の弾を受け止める。1回で減る残り時間（秒。極では減らない）／当たりの広さの足し分
+    hyakki: { every: 15, count: 3, time: 5 },                       // 百鬼夜行：間隔／一番強い敵（ボス以外）を何体／何秒、傀儡にする（終わると元に戻る）
+    reborn: { kills: 30, per: 2, kiwamiKills: 20, max: 3, power: 0.5 },   // 転生：この数倒すたびに転生分身が生まれる／Lvごとに減る数／極の数／同時の上限／強さ（分身の平均の倍）
+    ram: { mul: 2, kiwami: 3, hitEvery: 0.5 },                       // 体当たり：転生分身が体当たりで戦う。威力の倍率／極／当たり直す間隔
+    assimilate: { power: 0.3, guard: 32 },                          // 同化：元の敵の力。ふつうの敵なら強さ +power／盾持ちなら近くの敵の弾を消す広さ
+    memorial: { shards: 3, kiwami: 6 },                             // 供養：転生分身が消えるとき落とすかけら
+    samsara: { max: 6, power: 2 },                                   // 輪廻転生：上限／強さの倍率
+    bind: { time: 5, turn: 3, kiwamiCount: 2 },                      // 呪縛：糸が付いている秒数／糸の敵が倒れると近くの敵が何秒傀儡になるか（終わると元に戻る）／極で何体
+    strings: { power: 0.6, every: 0.5, reach: 26, kiwami: 2 },      // 操り糸：糸の敵どうしが攻撃し合う。威力（本体の攻撃力×）／間隔／届く広さ／極の倍率
+    tiethread: { slow: 0.3, kiwami: 0.5 },                           // 縛り糸：糸の敵が遅くなる割合
+    spindle: { dmg: 0.15, kiwami: 0.3 },                             // 糸車：糸の敵が受けるダメージの上がり方
+    puppeteer: { every: 10, time: 6 },                               // 大傀儡師：間隔／一番強い敵（ボス以外）を何秒、傀儡にする
+    // ===== 時の道 =====
+    quicken: { per10: 0.03, perLv: 0.005, cap: 0.3, kiwamiCap: 0.6 },   // 早回し：フェーズが10秒進むごとの撃つ速さの上がり方／Lvごと／上限／極の上限
+    echo: { delay: 1, power: 0.5, kiwami: 1 },                       // 残響：もう一度撃たれるまでの秒数／威力の倍率／極
+    multiecho: { count: 2, kiwami: 3 },                              // 多重残響：くり返す回数
+    timelag: { time: 1, kiwami: 2, slow: 0.4 },                      // 時差：残響の弾が当たった敵が遅くなる秒数／極／遅くなる割合
+    memory: { delay: 1, radius: 35, kiwami: 2, power: 2 },          // 記憶：倒れた場所に時の歪みが出るまで／広さ／極の広さの倍率／威力（本体の攻撃力×）
+    rebirth: { chance: 0.3, delay: 1.5 },                            // 輪廻：倒した敵が戻ってくる割合／戻るまでの秒数（戻った敵はかけら2倍）
+    instant: { time: 3, kiwami: 5, mul: 2, per: 0.1 },              // 刹那：波が現れてからの秒数／極／分身の攻撃力の倍率／Lvごと
+    firstmove: { ofPower: 0.25, per: 0.05 },                         // 先手：現れた瞬間に入るダメージ（分身全員の攻撃力の合計×）／Lvごと
+    sweep: { buff: 0.3, kiwami: 0.6 },                               // 一掃：刹那の間に全滅させたときの攻撃力の上がり方（次の波まで）
+    silence: { heal: 0.05, kiwami: 0.1 },                            // 静寂：波と波の間、毎秒回復するHP（最大HPの割合）
+    flashkill: { ofHp: 0.15 },                                       // 瞬殺：波が現れた瞬間のダメージ（最大体力の割合。分身の攻撃力が上がるほど、2倍まで増える）
+    aging: { time: 10, kiwamiTime: 5, loss: 0.5, eliteMul: 0.33 },  // 老化：体力が半分になるまでの秒数／極／減る割合／中ボスは減り方がこの倍（ボスは老化しない）
+    weather: { dmg: 0.2, kiwami: 0.4 },                              // 風化：老化した敵が受けるダメージの上がり方
+    timeweight: { slow: 0.3, kiwami: 0.5 },                          // 時の重み：老化した敵が遅くなる割合
+    lifespan: { count: 1, kiwami: 2, reach: 120 },                   // 寿命：老化した敵が倒れると、近くの何体にうつるか／届く広さ
+    demise: { after: 20, mul: 2 },                                   // 終焉：老化してこの秒数たった敵は、受けるダメージがこの倍
+    // ===== 運の道 =====
+    dice: { every: 10, per: 0.05, perLv: 0.01 },                     // サイコロ：振る間隔／出目1あたりの攻撃力の上がり方／Lvごと（極で2個振る）
+    roulette: { every: 15, time: 10, kiwamiCount: 2 },               // ルーレット：間隔／続く秒数／極で同時に当たる数
+    aimspot: { time: 15, kiwami: 20 },                               // 狙い目：続く秒数
+    streak: { mul: 2, kiwami: 3 },                                    // 連続当たり：同じものが続いたときの強さの倍率
+    nomiss: { shard: 0.2, kiwami: 0.4 },                             // 外れなし：効果の間、かけら +割合
+    allwin: { every: 30, time: 5 },                                   // 全部当たり：間隔／全部の力が出る秒数
+    lottery: { chance: 0.05, per: 0.01, win: 0.6, big: 0.1, kiwamiWin: 0.7, kiwamiBig: 0.15, buff: 0.5, buffTime: 10, bigOfHp: 0.3, life: 8 },   // くじ：落とす確率／Lvごと／当たり・大当たりの確率／極／当たりの攻撃力の上がり方と秒数／大当たりのダメージ（最大体力の割合、ボスは10分の1）／落ちている秒数
+    fukubiki: { count: 3 },                                           // 福引き：一度に落ちる数
+    firstprize: { mul: 2, kiwami: 3 },                               // 一等賞：大当たりの確率の倍率
+    consolation: { heal: 0.1, kiwami: 0.2 },                         // 残念賞：はずれのとき回復するHP
+    jackpot: { every: 20 },                                           // 宝くじ：必ず大当たりのくじが出る間隔
+    fatewheel: { speed: 1.5, rate: 1.4, size: 1.6, bigPower: 1.1 }, // 運命の輪：特性（速い・連射・大きい弾・貫通）の強さ
+    lucky: { chance: 0.1, kiwami: 0.2, power: 2 },                  // 当たり分身：金色の分身が生まれる確率／攻撃力の倍率
+    whim: { every: 10, per: 0.05, kiwami: 0.1, cap: 0.5 },          // 気まぐれ：特性が入れかわる間隔／そのたびの攻撃力の上がり方（上限）
+    luckchain: { buff: 0.1, kiwami: 0.2 },                           // 幸運の連鎖：金色の分身がいるとき、ほかの分身の攻撃力の上がり方
+    heavenluck: { chance: 0.5 },                                      // 天運：金色の分身が生まれる確率
+    // ===== 絆の道 =====
+    lingering: { time: 5, kiwami: 10 },                               // 名残：押し出された分身が残る秒数
+    inherit: { rate: 0.2, kiwami: 0.4, cap: 1 },                     // 継承：受け継ぐ割合／極／上限
+    lineage: { size: 0.5, kiwami: 1 },                               // 血統：受け継いだ分だけ弾が大きくなる割合
+    lastwill: { power: 3, kiwami: 6 },                               // 遺志：突っ込む威力（その分身の攻撃力×）
+    familytree: { rate: 0.5, kiwami: 1 },                            // 家系図：受け継いだ分だけ撃つ速さが上がる割合
+    eternity: { cap: 2 },                                             // 永劫：受け継ぎの上限
+    nestle: { reach: 120, max: 0.2, per: 0.05, kiwamiReach: 2 },   // 寄り添い：本体からこの距離の中の分身が強くなる／最大の上がり方／Lvごと／極の広さの倍率
+    reins: {},                                                        // 手綱：本体の近くの分身は、本体と同じ敵を狙う
+    cover: { cut: 0.1, kiwami: 0.2 },                                // 肩代わり：本体の近くに分身がいると、受けるダメージが減る割合
+    cheer: { rate: 0.15, kiwami: 0.3 },                              // 励まし：本体が動いている間、分身の撃つ速さ
+    oneness: { reach: 2 },                                            // 一心同体：寄り添いの広さの倍率（その中では最大まで強くなる）
+    merge: { reach: 40, bonus: 0.3, kiwami: 0.6 },                   // 合体：描いた線の始めか終わりがこれより近い分身とまとまる／強さの上がり方
+    splitart: { time: 4 },                                            // 分身術：押し出された合体分身が、元の数の分身に分かれて戦う秒数
+    stackshot: { max: 4, per: 0.6, kiwami: 0.2 },                    // 重ね撃ち：合体した数だけ足して撃つ弾（上限）／1発の威力の割合／極で全体の威力 +
+    harmony: { reach: 25, dps: 0.5, kiwami: 2 },                     // 融和：合体した分身のまわりの広さ／毎秒のダメージ（その分身の攻撃力×）／極
+    megamerge: { every: 10, radius: 110, power: 3 },                 // 大合体：間隔／一撃の広さ／威力（分身全員の攻撃力の合計×）
+    // ===== 守の道 =====
+    guardCap: 0.7,                                                    // 守の道：受けるダメージを減らす割合の上限（全部合わせて）
+    ironbody: { cut: 0.05, per: 0.03 },                              // 鉄の体：受けるダメージが減る割合／Lvごと（極で2倍）
+    heavyarmor: { cut: 0.2, per: 0.02, kiwami: 0.35, slow: 0.1 },   // 重装：受けるダメージが減る割合／Lvごと／極／動きが遅くなる割合
+    guardstance: { angle: 60, kiwami: 90 },                          // 盾の構え：進む向きから何度までの攻撃はダメージ半分
+    armorweight: { buff: 0.15, per: 0.03, kiwami: 0.3 },             // 鎧の重み：分身の攻撃力
+    steelwill: { cut: 0.15, kiwami: 0.25 },                          // 鋼の意志：HPが減っているほど、さらに減らす割合（最大）
+    grit: { under: 0.3, cut: 0.3, per: 0.02, kiwami: 0.5, ironUnder: 0.5 },   // 粘り：HPがこれ以下で受けるダメージが減る／Lvごと／極／鉄壁の粘りのときの効き始め
+    holdout: { heal: 0.02, kiwami: 0.04 },                            // 踏ん張り：毎秒回復するHP
+    adversity: { reach: 120, slow: 0.5, kiwami: 2 },                 // 逆境：まわりの敵の弾が遅くなる。広さ／遅くなる割合／極の広さの倍率
+    rally: { time: 2, rate: 0.3, kiwami: 0.6 },                      // 立て直し：続く秒数／撃つ速さ
+    unmoving: { cut: 0.3, per: 0.02, kiwami: 0.5 },                  // 不動：止まっている間、受けるダメージが減る割合
+    stance: { after: 1, reach: 100, slow: 0.5, kiwami: 2 },          // 構え：止まってこの秒数たつと、まわりの敵の弾が遅くなる
+    earth: { heal: 0.02, kiwami: 0.04 },                              // 大地の力：止まっている間の回復
+    settle: { rate: 0.2, kiwami: 0.4 },                               // 腰を据える：止まっている間の分身の撃つ速さ
+    citadel: { per: 0.1 },                                            // 金城鉄壁：止まっている1秒ごとに減る割合が増える（上限まで）
+    // ===== 育成の道 =====
+    veteran: { per: 0.1, kiwamiPer: 0.15, cap: 0.3, capLv: 0.05, kiwamiCap: 0.75 },   // 古株：1フェーズ生き残るごとの攻撃力／極／上限（Lvごとに増える）／極の上限
+    bigtree: { per: 0.12, cap: 0.6, kiwamiCap: 1, size: 0.06, sizeCap: 0.3 },   // 大樹：一番古い分身がフェーズごとに強くなる割合／上限／極／大きさの増え方と上限
+    rings: { per: 0.1, cap: 1.5, kiwami: 2 },                        // 年輪：大樹の弾の大きさ
+    sunbeam: { reach: 80, heal: 0.03, kiwami: 0.06 },               // 木漏れ日：大樹の近くでの回復
+    harvestfruit: { shards: 1, kiwami: 2 },                          // 実り：大樹が倒した敵のかけら
+    worldtree: { reach: 100 },                                       // 世界樹：大樹の近くの分身も同じだけ強くなる
+    exp: { per: 5, buff: 0.1, max: 5, kiwamiMax: 8 },                // 経験：何体倒すとLvが上がるか／1Lvの攻撃力／上限
+    mentor: { share: 0.5, kiwami: 1 },                                // 師弟：新しい分身が始めるLv（一番高いLvの割合）
+    mastery: { rate: 0.05, kiwami: 0.1 },                             // 熟練：Lvごとの撃つ速さ
+    showtime: { radius: 45, power: 2, kiwami: 2 },                   // 見せ場：Lvが上がったときの衝撃波
+    master: { lv: 3 },                                                // 達人：始めのLv
+    sprout: { from: 0.7, to: 1.3, time: 10, kiwamiTime: 5 },          // 芽吹き：生まれたときの強さ→育ちきった強さ／育つ秒数／極
+    sapling: { speed: 1.4, pierce: 1, kiwami: 2 },                   // 若木：育つ途中の弾の速さ／貫く数
+    bloom: { radius: 50, power: 2, kiwami: 2 },                      // 満開：育ちきったときの花びら
+    water: { reach: 80, mul: 2, kiwami: 3 },                         // 水やり：本体が近くにいると育つ速さ
+    fullbloom: { to: 1.6 },                                           // 花盛り：育ちきった強さ
   },
 };

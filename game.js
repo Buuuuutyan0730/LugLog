@@ -1,11 +1,11 @@
 // ゲームの計算・動き担当。画面（canvas や HTML）には一切触れない。
 // 計算は 1秒に60回の一定の刻みで進める（分身の再現がズレないようにするため）
 
-import { CONFIG } from './config.js?v=20261130173209';
-import { spawnPop, stepParticle } from './pops.js?v=20261130173209';
-import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261130173209';
-import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261130173209';
-import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261130173209';
+import { CONFIG } from './config.js?v=20261130174210';
+import { spawnPop, stepParticle } from './pops.js?v=20261130174210';
+import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261130174210';
+import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261130174210';
+import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261130174210';
 
 export const DT = 1 / 60;
 const T = CONFIG.tuning;
@@ -451,6 +451,7 @@ export function createGame() {
     if (e.poisonN > 0 && skLv('corrode')) amount *= 1 + Math.min(s.st.evo.corrode ? SK.corrode.kiwamiCap : SK.corrode.cap, e.poisonN * SK.corrode.per);
     // 圧縮：引力の中の敵が多いほど、受けるダメージ↑
     if (e.inPullT > 0 && skLv('compress')) amount *= 1 + Math.min(s.st.evo.compress ? SK.compress.kiwamiCap : SK.compress.cap, (s.pullCount || 0) * SK.compress.per);
+    amount *= newTakenMul(e);   // 糸車・風化・終焉
     if (!raw) amount *= CONFIG.ally.damageMul;   // 味方の火力の倍率
     if (e.vuln) amount *= BOSS.vulnMul;   // ボスのすき：受けるダメージ↑
     e.hp -= amount;
@@ -558,7 +559,7 @@ export function createGame() {
     const dx = p.tx - p.x, dy = p.ty - p.y;
     const d = Math.hypot(dx, dy);
     // 最高速はスティックもドラッグも同じ。ドラッグで指がそれより速く動いた分は捨てずに残るので、少し遅れても指の動いた分だけ必ず進む
-    const max = T.moveSpeed.value * s.zoom * Math.min(s.st.curse.chain ? 0.5 : 1, p.drawMode ? DM.speed : 1) * potionMul('spd');   // 描くモードは遅い／ふしぎな薬
+    const max = T.moveSpeed.value * s.zoom * Math.min(s.st.curse.chain ? 0.5 : 1, p.drawMode ? DM.speed : 1) * potionMul('spd') * guardSpeed();   // 重装：少し遅い   // 描くモードは遅い／ふしぎな薬
     const step = max * DT;
     const ox = p.x, oy = p.y;
     // スティック：速さは aim でなめらかに上げてあるので、そのまま進む
@@ -690,6 +691,668 @@ export function createGame() {
     for (const e of s.enemies) if (e !== except && e.hp > 0 && Math.hypot(e.x - x, e.y - y) < R + e.r) damageEnemy(e, dmg);
   }
 
+  // =================================================================
+  // 傀儡・時・運・絆・守・育成の道
+  // =================================================================
+  const lvOf = (id, base, per) => base + per * (skLv(id) - 1);
+  const evoOr = (id, a, b) => (s.st.evo[id] ? b : a);
+  const normalFoes = () => s.enemies.filter((e) => e.hp > 0 && !e.boss);
+  const strongest = (n) => normalFoes().sort((a, b) => b.hp - a.hp).slice(0, n);
+  const ghostsNear = (x, y, R) => s.ghosts.filter((g) => Math.hypot(g.x - x, g.y - y) < R);
+
+  // ---------- 傀儡 ----------
+  //   傀儡は敵の形をした味方。s.puppets に入る。back：時間が来たら元の敵に戻す（敵の本体を持っている）
+  const PU = () => SK.puppet;
+  function puppetPower() { return bodyAtk() * PU().power * (skLv('dominate') ? lvOf('dominate', SK.dominate.power, SK.dominate.per) * evoOr('dominate', 1, SK.dominate.kiwami) : 1); }
+  function addPuppet(src, time, opts = {}) {
+    if (!s.puppets) s.puppets = [];
+    if (s.puppets.filter((q) => !q.reborn).length >= PU().max && !opts.force) return null;
+    const q = { kind: src.kind, tier: src.tier || 1, x: src.x, y: src.y, r: Math.max(6, src.r || 8), ang: src.ang || 0, t: time, max: time, hitCd: 0, fireCd: rand(0.2, 0.8), vx: 0, vy: 0, mul: opts.mul || 1, back: opts.back || null };
+    s.puppets.push(q);
+    ring(q.x, q.y, q.r, q.r * 2.6, 0.35, 'puppet', 0, 3);
+    sparks(q.x, q.y, 'puppet', 8, 160);
+    return q;
+  }
+  // 生きている敵を、しばらく傀儡にする（終わると元に戻る）
+  function turnPuppet(e, time) {
+    if (!e || e.boss || e.hp <= 0) return;
+    const i = s.enemies.indexOf(e);
+    if (i < 0) return;
+    s.enemies.splice(i, 1);
+    addPuppet(e, time, { back: e, force: true });
+  }
+  const ranged = (kind) => !!(ET[kind] && ET[kind].fireInterval);
+  function updatePuppets() {
+    if (!s.puppets || !s.puppets.length) return;
+    const crowdOn = skLv('crowd') && s.puppets.length >= SK.crowd.need;
+    const rateK = crowdOn ? 1 + evoOr('crowd', SK.crowd.rate, SK.crowd.kiwami) : 1;
+    for (const q of s.puppets) {
+      q.t -= DT;
+      const tgt = nearestEnemy(q, Math.hypot(s.world.w, s.world.h));
+      const sp = ((ET[q.kind] && ET[q.kind].speed) || 60) * PU().speed * s.zoom;
+      if (tgt) {
+        const dx = tgt.x - q.x, dy = tgt.y - q.y, d = Math.hypot(dx, dy) || 1;
+        q.ang = Math.atan2(dy, dx);
+        const shoot = skLv('dominate') && ranged(q.kind);
+        const want = shoot && d < 150 * s.zoom ? 0 : 1;   // 撃つ傀儡は少し離れて撃つ
+        q.vx += (dx / d * sp * want - q.vx) * Math.min(1, DT * 6);
+        q.vy += (dy / d * sp * want - q.vy) * Math.min(1, DT * 6);
+        q.hitCd -= DT * rateK;
+        if (shoot) {
+          q.fireCd -= DT * rateK;
+          if (q.fireCd <= 0 && d < range() * 1.2) { q.fireCd = SK.dominate.shotEvery; by('puppet', () => fire(q, tgt, 'puppet', 0, puppetPower() * q.mul)); }
+        } else if (d < q.r + tgt.r + 2 && q.hitCd <= 0) {
+          q.hitCd = PU().hitEvery;
+          by('puppet', () => damageEnemy(tgt, puppetPower() * q.mul));
+          sparks(tgt.x, tgt.y, 'puppet', 4, 140);
+        }
+      } else { q.vx *= 0.9; q.vy *= 0.9; }
+      q.x = clamp(q.x + q.vx * DT, 0, s.world.w); q.y = clamp(q.y + q.vy * DT, 0, s.world.h);
+      // 肉の壁：敵の弾を受け止める
+      if (skLv('meatwall')) for (const b of s.enemyShots) {
+        if (b.life > 0 && Math.hypot(b.x - q.x, b.y - q.y) < b.r + q.r + SK.meatwall.reach) { b.life = 0; if (!s.st.evo.meatwall) q.t -= SK.meatwall.cost; sparks(b.x, b.y, 'puppet', 3, 100); }
+      }
+    }
+    // 時間が来た傀儡：元の敵に戻るか、消える
+    for (const q of s.puppets) if (q.t <= 0) {
+      if (q.back) { const e = q.back; e.x = q.x; e.y = q.y; s.enemies.push(e); ring(e.x, e.y, e.r, e.r * 2, 0.3, 'enemy', 0, 2); }
+      else burst(q.x, q.y, 'puppet', 8, 120);
+    }
+    s.puppets = s.puppets.filter((q) => q.t > 0);
+  }
+  // 転生分身：敵の形のまま、最後に描いた線を往復して撃つ
+  function rebornMax() { return skLv('samsara') ? SK.samsara.max : SK.reborn.max; }
+  function addReborn(e) {
+    const last = s.ghosts[s.ghosts.length - 1];
+    if (!last) return;
+    if (!s.reborns) s.reborns = [];
+    while (s.reborns.length >= rebornMax()) {
+      const old = s.reborns.shift();
+      burst(old.x, old.y, 'puppet', 8, 120);
+      if (skLv('memorial')) for (let i = 0; i < evoOr('memorial', SK.memorial.shards, SK.memorial.kiwami); i++) s.pickups.push({ x: old.x, y: old.y, vx: rand(-80, 80), vy: rand(-80, 80), life: SH.life, spin: 0, flying: false, worth: 1 });
+    }
+    const q = { kind: e.kind, tier: 1, clip: last.clip, dist: rand(0, last.clip.length), x: e.x, y: e.y, r: Math.max(6, Math.min(14, (e.r || 8))), ang: 0, fireCd: rand(0.2, 0.6), hitCd: 0, reborn: true };
+    s.reborns.push(q);
+    ring(q.x, q.y, 4, 40, 0.4, 'puppet', 0, 3);
+    s.dnums.push({ x: q.x, y: q.y - 18 * s.zoom, text: '転生', kind: 'aim', t: 1, max: 1 });
+  }
+  function rebornPower() {
+    const avg = s.ghosts.length ? s.ghosts.reduce((n, g) => n + g.power, 0) / s.ghosts.length : bodyAtk();
+    return avg * SK.reborn.power * (skLv('samsara') ? SK.samsara.power : 1);
+  }
+  function updateReborns() {
+    if (!s.reborns || !s.reborns.length) return;
+    const adv = T.ghostSpeed.value * s.st.ghostSpeed * DT;
+    for (const q of s.reborns) {
+      const k = skLv('assimilate') ? evoOr('assimilate', 1, 2) : 0;
+      const fast = k && (q.kind === 'dasher' || q.kind === 'swarm' || q.kind === 'thief');
+      const len = q.clip.length, period = Math.max(1, 2 * (len - 1));
+      q.dist = (q.dist + adv * (fast ? 1 + k : 1)) % period;
+      const m = Math.floor(q.dist), pos = q.clip[m < len ? m : period - m] || q.clip[0];
+      q.ang = Math.atan2(pos.y - q.y, pos.x - q.x) || q.ang;
+      q.x = pos.x; q.y = pos.y;
+      let power = rebornPower();
+      if (k && !ranged(q.kind) && q.kind !== 'shield' && !fast) power *= 1 + SK.assimilate.power * k;
+      if (skLv('ram')) {
+        // 体当たり：触れた敵へ
+        q.hitCd -= DT;
+        if (q.hitCd <= 0) for (const e of s.enemies) if (e.hp > 0 && Math.hypot(e.x - q.x, e.y - q.y) < e.r + q.r) { q.hitCd = SK.ram.hitEvery; by('puppet', () => damageEnemy(e, power * evoOr('ram', SK.ram.mul, SK.ram.kiwami))); sparks(e.x, e.y, 'puppet', 4, 140); break; }
+      } else {
+        q.fireCd -= DT;
+        if (q.fireCd <= 0) {
+          const t = nearestEnemy(q, range());
+          if (t) { q.fireCd = G.fireInterval / s.st.ghostRate; const n = k && ranged(q.kind) ? 2 : 1; for (let i = 0; i < n; i++) by('puppet', () => fire(q, t, 'puppet', 0, power)); }
+        }
+      }
+      // 同化（盾持ち）：近くの敵の弾を消す
+      if (k && q.kind === 'shield') for (const b of s.enemyShots) if (b.life > 0 && Math.hypot(b.x - q.x, b.y - q.y) < SK.assimilate.guard * k * s.zoom) { b.life = 0; sparks(b.x, b.y, 'puppet', 2, 80); }
+    }
+  }
+  // 糸：呪縛の糸が付いた敵
+  const threadOn = (e) => e.threadT > 0;
+  function updateThreads() {
+    const sl = skLv('strings');
+    for (const e of s.enemies) {
+      if (!(e.threadT > 0)) continue;
+      e.threadT -= DT;
+      // 操り糸：糸の敵どうしが攻撃し合う
+      if (sl && e.hp > 0) {
+        e.strCd = (e.strCd || 0) - DT;
+        if (e.strCd <= 0) {
+          e.strCd = SK.strings.every;
+          for (const o of s.enemies) if (o !== e && o.hp > 0 && Math.hypot(o.x - e.x, o.y - e.y) < e.r + o.r + SK.strings.reach * s.zoom) { by('puppet', () => damageEnemy(o, bodyAtk() * SK.strings.power * evoOr('strings', 1, SK.strings.kiwami))); sparks(o.x, o.y, 'puppet', 3, 100); break; }
+        }
+      }
+    }
+  }
+
+  // ---------- 時 ----------
+  function quickenRate() {
+    if (!skLv('quicken')) return 1;
+    const t = s.phaseClock || 0;
+    return 1 + Math.min(evoOr('quicken', SK.quicken.cap, SK.quicken.kiwamiCap), Math.floor(t / 10) * lvOf('quicken', SK.quicken.per10, SK.quicken.perLv));
+  }
+  // 残響：撃った弾を覚えておき、少しあとで同じ場所から撃ち直す
+  function queueEcho(from, to) {
+    if (!skLv('echo')) return;
+    const reps = skLv('multiecho') ? evoOr('multiecho', SK.multiecho.count, SK.multiecho.kiwami) : 1;
+    const pw = evoOr('echo', SK.echo.power, SK.echo.kiwami);
+    if (!s.echoQ) s.echoQ = [];
+    for (let i = from; i < to; i++) {
+      const sh = s.shots[i];
+      if (!sh || sh.isEcho) continue;
+      for (let r = 1; r <= reps; r++) s.echoQ.push({ t: SK.echo.delay * r, x: sh.x, y: sh.y, vx: sh.vx, vy: sh.vy, power: sh.base * pw, size: sh.size, idx: sh.idx, life: 0.8 * s.zoom });
+    }
+  }
+  function updateEchoes() {
+    if (!s.echoQ || !s.echoQ.length) return;
+    for (const q of s.echoQ) {
+      q.t -= DT;
+      if (q.t > 0) continue;
+      s.shots.push({ x: q.x, y: q.y, vx: q.vx, vy: q.vy, life: q.life, owner: 'ghost', idx: q.idx, src: 'ghost', power: q.power, size: q.size, target: null, reserved: 0, hit: new Set(), base: q.power, blast: 0, pierce: false, isEcho: true });
+      ring(q.x, q.y, 2, 14, 0.25, 'time', 0, 2);
+    }
+    s.echoQ = s.echoQ.filter((q) => q.t > 0);
+    if (s.echoQ.length > 400) s.echoQ.splice(0, s.echoQ.length - 400);
+  }
+  const instantOn = () => skLv('instant') && (s.waveAge != null) && s.waveAge < evoOr('instant', SK.instant.time, SK.instant.kiwami);
+  // 波が現れた瞬間（先手・瞬殺）
+  function onWaveAppear(list) {
+    s.waveAge = 0;
+    s.waveCleared = false;
+    s.sweepBuff = 0;
+    if (skLv('firstmove')) {
+      const total = s.ghosts.reduce((n, g) => n + g.power, 0);
+      const dmg = total * lvOf('firstmove', SK.firstmove.ofPower, SK.firstmove.per) * evoOr('firstmove', 1, 2);
+      if (dmg > 0) for (const e of list) by('ghost', () => damageEnemy(e, dmg));
+    }
+    if (skLv('flashkill')) {
+      const k = clamp(s.st.ghostAttack, 1, 2);
+      for (const e of list) { by('ghost', () => damageEnemy(e, e.maxHp * SK.flashkill.ofHp * k)); }
+      if (list.length) { s.shake = Math.max(s.shake, 5); for (const e of list) ring(e.x, e.y, e.r, e.r * 2.4, 0.25, 'time', 0, 2); }
+    }
+  }
+  function updateTime() {
+    s.phaseClock = (s.phaseClock || 0) + DT;
+    if (s.waveAge != null) s.waveAge += DT;
+    updateEchoes();
+    // 一掃：刹那の間に全滅させた
+    const alive = crowdNow();
+    if (skLv('sweep') && !s.waveCleared && alive <= 0 && !s.waveMarks.length && instantOn() && s.waveAge > 0.3) {
+      s.waveCleared = true; s.sweepBuff = evoOr('sweep', SK.sweep.buff, SK.sweep.kiwami);
+      s.dnums.push({ x: s.player.x, y: s.player.y - 24 * s.zoom, text: `一掃 +${Math.round(s.sweepBuff * 100)}%`, kind: 'aim', t: 1.2, max: 1.2 });
+    }
+    // 静寂：敵がいない間、回復
+    if (skLv('silence') && alive <= 0 && !s.bossPhase) healPlayer(s.maxHp * evoOr('silence', SK.silence.heal, SK.silence.kiwami) * DT);
+    // 記憶：時の歪み
+    if (s.distorts && s.distorts.length) {
+      for (const d of s.distorts) {
+        d.t -= DT;
+        if (d.t <= 0 && !d.done) {
+          d.done = true;
+          const R = SK.memory.radius * evoOr('memory', 1, SK.memory.kiwami) * s.zoom;
+          ring(d.x, d.y, 4, R, 0.4, 'time', 0, 3); flash(d.x, d.y, R * 0.8, 0.15, 'time');
+          for (const e of s.enemies) if (e.hp > 0 && Math.hypot(e.x - d.x, e.y - d.y) < R + e.r) by('ghost', () => damageEnemy(e, bodyAtk() * SK.memory.power));
+        }
+      }
+      s.distorts = s.distorts.filter((d) => !d.done);
+    }
+    // 輪廻：戻ってくる敵
+    if (s.rebirths && s.rebirths.length) {
+      for (const r of s.rebirths) {
+        r.t -= DT;
+        if (r.t <= 0) {
+          const before = s.enemies.length;
+          spawnEnemy({ kind: r.kind, tier: r.tier, hp: r.hp * ((ET[r.kind] && ET[r.kind].group) || 1), scale: 1 }, false, { x: r.x, y: r.y });
+          const add = s.enemies.splice(before);
+          const e = add[0];
+          if (e) { e.hp = e.maxHp = r.hp; e.revenant = true; e.stunT = 0.3; s.enemies.push(e); ring(e.x, e.y, e.r, e.r * 2.5, 0.4, 'time', 0, 3); }
+        }
+      }
+      s.rebirths = s.rebirths.filter((r) => r.t > 0);
+    }
+    // 老化：体力が少しずつ減る
+    if (skLv('aging')) {
+      const T0 = evoOr('aging', SK.aging.time, SK.aging.kiwamiTime);
+      for (const e of s.enemies) {
+        if (e.agedAt == null || e.hp <= 0) continue;
+        const age = s.time - e.agedAt;
+        if (age < T0) {
+          const loss = e.maxHp * SK.aging.loss / T0 * DT * (e.elite ? SK.aging.eliteMul : 1);
+          if (e.hp > e.maxHp * (1 - SK.aging.loss)) by('ghost', () => damageEnemy(e, Math.min(loss, e.hp - e.maxHp * (1 - SK.aging.loss)), true, true, 'none'));
+        }
+      }
+    }
+  }
+
+  // ---------- 運 ----------
+  const ROULETTE = [['thunder', '雷'], ['ice', '氷'], ['poison', '毒'], ['fire', '炎'], ['gravity', '引力'], ['heal', '回復']];
+  function rouletteTime() { return skLv('aimspot') ? evoOr('aimspot', SK.aimspot.time, SK.aimspot.kiwami) : SK.roulette.time; }
+  function luckShardMul() { return skLv('nomiss') && s.rlt && s.rlt.length ? 1 + evoOr('nomiss', SK.nomiss.shard, SK.nomiss.kiwami) : 1; }
+  function rouletteSpin(all = false) {
+    const n = all ? ROULETTE.length : skLv('roulette') && s.st.evo.roulette ? SK.roulette.kiwamiCount : 1;
+    const pool = [...ROULETTE];
+    const got = [];
+    for (let i = 0; i < n && pool.length; i++) got.push(all ? pool.shift() : pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    const time = all ? SK.allwin.time : rouletteTime();
+    s.rlt = (s.rlt || []).filter((r) => r.t > 0);
+    for (const [id, name] of got) {
+      const same = !all && s.rltLast === id && skLv('streak');
+      const pow = same ? evoOr('streak', SK.streak.mul, SK.streak.kiwami) : 1;
+      s.rlt.push({ id, name, t: time, pow, tick: 0 });
+    }
+    if (!all) s.rltLast = got[0] && got[0][0];
+    s.banner = { text: all ? '全部当たり' : 'ルーレット', sub: got.map((g) => g[1]).join('・'), t: 1.2 };
+    sfx('sk_volley', 1.2);
+  }
+  function updateRoulette() {
+    if (!skLv('roulette')) { s.rlt = null; return; }
+    s.rltCd = (s.rltCd == null ? 3 : s.rltCd) - DT;
+    if (s.rltCd <= 0) { s.rltCd = SK.roulette.every; rouletteSpin(); }
+    if (skLv('allwin')) { s.allwinCd = (s.allwinCd == null ? SK.allwin.every : s.allwinCd) - DT; if (s.allwinCd <= 0) { s.allwinCd = SK.allwin.every; rouletteSpin(true); } }
+    if (!s.rlt) return;
+    for (const r of s.rlt) {
+      r.t -= DT; r.tick -= DT;
+      const P2 = r.pow;
+      if (r.id === 'thunder' && r.tick <= 0) {
+        r.tick = 0.7;
+        const list = normalFoes(); for (let i = 0; i < 2 && list.length; i++) { const e = list.splice(Math.floor(Math.random() * list.length), 1)[0]; by('ghost', () => damageEnemy(e, bodyAtk() * 2 * P2)); bolt(e.x, e.y - 220 * s.zoom, e.x, e.y, 0.25); ring(e.x, e.y, 4, 20, 0.2, 'white', 0, 2); }
+      }
+      if (r.id === 'poison') for (const e of s.enemies) if (e.hp > 0) damageEnemy(e, e.maxHp * (e.boss ? 0.002 : 0.02) * P2 * DT, true, true, 'none');
+      if (r.id === 'fire' && r.tick <= 0) { r.tick = 1; for (const g of s.ghosts) by('ghost', () => shockwave(g.x, g.y, 30, g.power * 0.6 * P2, 'ghost', g.idx)); }
+      if (r.id === 'gravity') { const cx = s.world.w / 2, cy = s.world.h / 2; for (const e of s.enemies) if (e.hp > 0 && !e.boss) { const dx = cx - e.x, dy = cy - e.y, d = Math.hypot(dx, dy) || 1; e.x += dx / d * 35 * P2 * s.zoom * DT; e.y += dy / d * 35 * P2 * s.zoom * DT; } }
+      if (r.id === 'heal') healPlayer(s.maxHp * 0.03 * P2 * DT);
+    }
+    s.rlt = s.rlt.filter((r) => r.t > 0);
+  }
+  const rltOn = (id) => !!(s.rlt && s.rlt.some((r) => r.id === id));
+  // くじ
+  function dropTickets(e, big = false) {
+    if (!s.tickets) s.tickets = [];
+    const n = big ? 1 : skLv('fukubiki') ? SK.fukubiki.count : 1;
+    for (let i = 0; i < n; i++) s.tickets.push({ x: e.x + rand(-10, 10), y: e.y + rand(-10, 10), vx: rand(-60, 60), vy: rand(-60, 60), life: SK.lottery.life, big, fly: false });
+  }
+  function drawLot(tk) {
+    const ev = s.st.evo.lottery;
+    let pBig = evoOr('lottery', SK.lottery.big, SK.lottery.kiwamiBig) * (skLv('firstprize') ? evoOr('firstprize', SK.firstprize.mul, SK.firstprize.kiwami) : 1);
+    const pWin = evoOr('lottery', SK.lottery.win, SK.lottery.kiwamiWin);
+    const r = Math.random();
+    const p = s.player;
+    if (tk.big || r < pBig) {
+      s.banner = { text: '大当たり！', sub: '画面の敵に大ダメージ', t: 1.2 };
+      s.shake = Math.max(s.shake, 10); flash(p.x, p.y, s.world.w, 0.25, 'white');
+      for (const e of s.enemies) if (e.hp > 0) by('ghost', () => damageEnemy(e, e.maxHp * SK.lottery.bigOfHp * (e.boss ? 0.1 : 1)));
+    } else if (r < pBig + pWin) {
+      s.lotBuffT = SK.lottery.buffTime;
+      s.dnums.push({ x: p.x, y: p.y - 22 * s.zoom, text: `当たり 攻撃力+${Math.round(SK.lottery.buff * 100)}%`, kind: 'aim', t: 1.4, max: 1.4 });
+    } else {
+      s.dnums.push({ x: p.x, y: p.y - 22 * s.zoom, text: 'はずれ', kind: 'aim', t: 1.2, max: 1.2 });
+      if (skLv('consolation')) healPlayer(s.maxHp * evoOr('consolation', SK.consolation.heal, SK.consolation.kiwami));
+    }
+    void ev;
+  }
+  function updateTickets() {
+    if (s.lotBuffT > 0) s.lotBuffT -= DT;
+    if (skLv('jackpot')) { s.jackCd = (s.jackCd == null ? SK.jackpot.every : s.jackCd) - DT; if (s.jackCd <= 0) { s.jackCd = SK.jackpot.every; dropTickets({ x: s.player.x + rand(-60, 60), y: s.player.y + rand(-60, 60) }, true); } }
+    if (!s.tickets || !s.tickets.length) return;
+    const p = s.player, mag = magnetRadius();
+    for (const tk of s.tickets) {
+      tk.life -= DT;
+      const dx = p.x - tk.x, dy = p.y - tk.y, d = Math.hypot(dx, dy) || 1;
+      if (tk.fly || d < mag) { tk.fly = true; const sp = SH.flySpeed * s.zoom; tk.vx = dx / d * sp; tk.vy = dy / d * sp; }
+      else { tk.vx *= 0.9; tk.vy *= 0.9; }
+      tk.x += tk.vx * DT; tk.y += tk.vy * DT;
+      if (d < p.r + 8) {
+        tk.life = 0; drawLot(tk);
+        if (s.st.evo.fukubiki) for (const o of s.tickets) if (o !== tk && Math.hypot(o.x - p.x, o.y - p.y) < 160 * s.zoom) o.fly = true;
+      }
+    }
+    s.tickets = s.tickets.filter((tk) => tk.life > 0);
+  }
+  // 運命の輪：分身の特性
+  const TRAITS = ['fast', 'rapid', 'big', 'pierce'];
+  function rollTraits(g) {
+    const n = s.st.evo.fatewheel ? 2 : 1, pool = [...TRAITS];
+    g.traits = [];
+    for (let i = 0; i < n; i++) g.traits.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  }
+  const hasTrait = (g, t) => !!(g && g.traits && g.traits.includes(t));
+  function updateLuck() {
+    // サイコロ
+    if (skLv('dice')) {
+      s.diceCd = (s.diceCd == null ? 1 : s.diceCd) - DT;
+      if (s.diceCd <= 0) {
+        s.diceCd = SK.dice.every;
+        const n = s.st.evo.dice ? 2 : 1;
+        s.diceRoll = 0; for (let i = 0; i < n; i++) s.diceRoll += 1 + Math.floor(Math.random() * 6);
+        s.diceT = SK.dice.every;
+        s.dnums.push({ x: s.player.x, y: s.player.y - 26 * s.zoom, text: `サイコロ ${s.diceRoll}`, kind: 'aim', t: 1.4, max: 1.4 });
+        ring(s.player.x, s.player.y, s.player.r, s.player.r * 2.4, 0.3, 'luck', 0, 2);
+      }
+      if (s.diceT > 0) s.diceT -= DT;
+    }
+    updateRoulette();
+    updateTickets();
+    // 気まぐれ：特性が入れかわる
+    if (skLv('fatewheel') && skLv('whim')) {
+      s.whimCd = (s.whimCd == null ? SK.whim.every : s.whimCd) - DT;
+      if (s.whimCd <= 0) {
+        s.whimCd = SK.whim.every;
+        s.whimBuff = Math.min(SK.whim.cap, (s.whimBuff || 0) + evoOr('whim', SK.whim.per, SK.whim.kiwami));
+        for (const g of s.ghosts) { rollTraits(g); ring(g.x, g.y, g.r, g.r + 16, 0.25, 'luck', 0, 2); }
+      }
+    }
+  }
+
+  // ---------- 絆 ----------
+  function nestleReach() { return SK.nestle.reach * (s.st.evo.nestle ? SK.nestle.kiwamiReach : 1) * (skLv('oneness') ? SK.oneness.reach : 1) * s.zoom; }
+  const nearPlayer = (g) => Math.hypot(g.x - s.player.x, g.y - s.player.y) < nestleReach();
+  function inheritCap() { return skLv('eternity') ? SK.eternity.cap : SK.inherit.cap; }
+  function onGhostEvicted(old) {
+    // 名残：しばらくその場に残って戦う（ラストスタンドと同じ動き）
+    if (skLv('lingering') && !s.st.lastStand && !old.lingered) {
+      old.lingered = true; old.fade = evoOr('lingering', SK.lingering.time, SK.lingering.kiwami); s.fading.push(old);
+    }
+    // 継承：次に描く分身へ
+    if (skLv('inherit')) s.nextInherit = Math.max(s.nextInherit || 0, Math.min(inheritCap(), (old.inherit || 0) + evoOr('inherit', SK.inherit.rate, SK.inherit.kiwami)));
+    // 遺志：一番近い敵へ突っ込む
+    if (skLv('lastwill')) {
+      const t = nearestEnemy(old, Math.hypot(s.world.w, s.world.h));
+      if (t) { by('ghost', () => damageEnemy(t, old.power * evoOr('lastwill', SK.lastwill.power, SK.lastwill.kiwami))); s.lasers.push({ x1: old.x, y1: old.y, x2: t.x, y2: t.y, w: 3, life: 0.3, max: 0.3, idx: old.idx }); burst(t.x, t.y, 'ghost', 10, 180, old.idx); }
+    }
+    // 分身術：合体分身が元の数に分かれて戦う
+    if (skLv('splitart') && old.mergeN > 0) {
+      for (let i = 0; i <= old.mergeN; i++) {
+        const c = { ...old, mergeN: 0, len: old.len / (old.mergeN + 1), dist: rand(0, old.clip.length), trail: [], fade: evoOr('splitart', SK.splitart.time, SK.splitart.time * 2), fireCd: rand(0, 0.4), lingered: true };
+        s.fading.push(c);
+      }
+    }
+  }
+  function onGhostBorn(g) {
+    if (skLv('inherit') && s.nextInherit > 0) { g.inherit = s.nextInherit; s.nextInherit = 0; s.dnums.push({ x: g.x, y: g.y - 30 * s.zoom, text: `継承 +${Math.round(g.inherit * 100)}%`, kind: 'aim', t: 1.2, max: 1.2 }); }
+    // 合体：線の始めか終わりに分身がいれば、まとまる
+    if (skLv('merge')) {
+      const a = g.clip[0], b = g.clip[g.clip.length - 1], R = SK.merge.reach * s.zoom;
+      let best = null, bd = R;
+      for (const o of s.ghosts) { if (o === g || o.echo) continue; const d = Math.min(Math.hypot(o.x - a.x, o.y - a.y), Math.hypot(o.x - b.x, o.y - b.y)); if (d < bd) { bd = d; best = o; } }
+      if (best) {
+        s.ghosts = s.ghosts.filter((o) => o !== best);
+        g.len += best.len; g.mergeN = (g.mergeN || 0) + (best.mergeN || 0) + 1;
+        g.inherit = Math.max(g.inherit || 0, best.inherit || 0);
+        ring(g.x, g.y, 4, 46 * s.zoom, 0.4, 'ghost', g.idx, 4); flash(g.x, g.y, 30 * s.zoom, 0.2, 'ghost', g.idx);
+        s.dnums.push({ x: g.x, y: g.y - 30 * s.zoom, text: `合体 ×${g.mergeN + 1}`, kind: 'aim', t: 1.2, max: 1.2 });
+      }
+    }
+    // 運命の輪
+    if (skLv('fatewheel')) {
+      rollTraits(g);
+      const ch = skLv('heavenluck') ? SK.heavenluck.chance : skLv('lucky') ? evoOr('lucky', SK.lucky.chance, SK.lucky.kiwami) : 0;
+      if (ch && Math.random() < ch) { g.goldG = true; ring(g.x, g.y, 4, 40, 0.4, 'luck', 0, 3); }
+    }
+    // 育成
+    g.phases = 0; g.xp = 0; g.lv = 0; g.bornAt = s.time; g.grown = false;
+    if (skLv('exp')) {
+      const top = Math.max(0, ...s.ghosts.filter((o) => o !== g).map((o) => o.lv || 0));
+      if (skLv('master')) g.lv = SK.master.lv;
+      if (skLv('mentor')) g.lv = Math.max(g.lv, Math.floor(top * evoOr('mentor', SK.mentor.share, SK.mentor.kiwami)));
+      g.xp = g.lv * SK.exp.per;
+    }
+  }
+  function updateBond() {
+    // 融和：合体分身のまわりの敵へ
+    if (skLv('harmony')) for (const g of s.ghosts) if (g.mergeN > 0) {
+      const R = g.r + SK.harmony.reach * s.zoom;
+      for (const e of s.enemies) if (e.hp > 0 && Math.hypot(e.x - g.x, e.y - g.y) < R + e.r) by('ghost', () => damageEnemy(e, g.power * SK.harmony.dps * evoOr('harmony', 1, SK.harmony.kiwami) * DT, true, true, 'none'));
+    }
+    // 大合体
+    if (skLv('megamerge') && s.ghosts.length) {
+      s.megaCd = (s.megaCd == null ? SK.megamerge.every : s.megaCd) - DT;
+      if (s.megaCd <= 0 && s.enemies.some((e) => e.hp > 0)) {
+        s.megaCd = SK.megamerge.every;
+        const t = strongest(1)[0] || nearestEnemy(s.player, 9999);
+        if (t) {
+          const total = s.ghosts.reduce((n, g) => n + g.power, 0), R = SK.megamerge.radius * s.zoom;
+          for (const g of s.ghosts) s.lasers.push({ x1: g.x, y1: g.y, x2: t.x, y2: t.y, w: 2, life: 0.35, max: 0.35, idx: g.idx });
+          ring(t.x, t.y, 4, R, 0.45, 'white', 0, 5); flash(t.x, t.y, R, 0.25, 'white'); s.shake = Math.max(s.shake, 8);
+          for (const e of s.enemies) if (e.hp > 0 && Math.hypot(e.x - t.x, e.y - t.y) < R + e.r) by('ghost', () => damageEnemy(e, total * SK.megamerge.power));
+        }
+      }
+    }
+  }
+
+  // ---------- 守 ----------
+  function guardCut(from) {
+    const p = s.player;
+    let keep = 1;
+    const cut = (c) => { keep *= 1 - c; };
+    if (skLv('ironbody')) cut(lvOf('ironbody', SK.ironbody.cut, SK.ironbody.per) * evoOr('ironbody', 1, 2));
+    if (skLv('heavyarmor')) cut(s.st.evo.heavyarmor ? SK.heavyarmor.kiwami : lvOf('heavyarmor', SK.heavyarmor.cut, SK.heavyarmor.per));
+    if (skLv('guardstance') && from && p.moving && p.dir != null) {
+      const a = Math.atan2(from.y - p.y, from.x - p.x), m = p.dir;
+      let d = Math.abs(a - m); if (d > Math.PI) d = Math.PI * 2 - d;
+      if (d < (evoOr('guardstance', SK.guardstance.angle, SK.guardstance.kiwami) * Math.PI) / 180) cut(0.5);
+    }
+    if (skLv('steelwill')) cut((1 - hpRatio()) * evoOr('steelwill', SK.steelwill.cut, SK.steelwill.kiwami));
+    if (gritOn()) cut(s.st.evo.grit ? SK.grit.kiwami : lvOf('grit', SK.grit.cut, SK.grit.per));
+    if (skLv('unmoving') && !p.moving) cut(s.st.evo.unmoving ? SK.unmoving.kiwami : lvOf('unmoving', SK.unmoving.cut, SK.unmoving.per));
+    if (skLv('citadel') && !p.moving) cut(Math.min(SK.guardCap, (s.stillT || 0) * SK.citadel.per));
+    if (skLv('cover') && s.ghosts.some(nearPlayer)) cut(evoOr('cover', SK.cover.cut, SK.cover.kiwami));
+    return Math.max(1 - SK.guardCap, keep);
+  }
+  const gritOn = () => skLv('grit') && hpRatio() <= (skLv('irongrit') ? SK.grit.ironUnder : SK.grit.under);
+  function guardSpeed() { return skLv('heavyarmor') && !skLv('fortbody') ? 1 - SK.heavyarmor.slow : 1; }
+  function updateGuard() {
+    const p = s.player;
+    s.stillT = p.moving ? 0 : (s.stillT || 0) + DT;
+    // 踏ん張り・大地の力：回復
+    if (skLv('holdout') && gritOn()) healPlayer(s.maxHp * evoOr('holdout', SK.holdout.heal, SK.holdout.kiwami) * DT);
+    if (skLv('earth') && !p.moving) healPlayer(s.maxHp * evoOr('earth', SK.earth.heal, SK.earth.kiwami) * DT);
+    // 立て直し：HP30%以下から抜けた
+    const low = gritOn();
+    if (skLv('rally') && s.wasLow && !low) { s.rallyT = SK.rally.time; ring(p.x, p.y, p.r, p.r * 3, 0.3, 'player', 0, 3); }
+    s.wasLow = low;
+    if (s.rallyT > 0) s.rallyT -= DT;
+    // 逆境・構え：まわりの敵の弾を遅くする
+    let R = 0, k = 1;
+    if (skLv('adversity') && low) { R = Math.max(R, SK.adversity.reach * evoOr('adversity', 1, SK.adversity.kiwami)); k = Math.min(k, 1 - SK.adversity.slow); }
+    if (skLv('stance') && !p.moving && s.stillT >= SK.stance.after) { R = Math.max(R, SK.stance.reach * evoOr('stance', 1, SK.stance.kiwami)); k = Math.min(k, 1 - SK.stance.slow); }
+    s.slowField2 = R > 0 ? R * s.zoom : 0;
+    for (const b of s.enemyShots) b.slowK = R > 0 && Math.hypot(b.x - p.x, b.y - p.y) < R * s.zoom ? k : 1;
+  }
+
+  // ---------- 育成 ----------
+  function treeOf() { return skLv('bigtree') ? s.ghosts.find((g) => !g.echo) || null : null; }
+  function treeBonus(g) { return g ? Math.min(evoOr('bigtree', SK.bigtree.cap, SK.bigtree.kiwamiCap), (g.phases || 0) * SK.bigtree.per) : 0; }
+  function sproutMul(g) {
+    if (!skLv('sprout') || g.bornAt == null) return 1;
+    const T0 = evoOr('sprout', SK.sprout.time, SK.sprout.kiwamiTime);
+    const to = skLv('fullbloom') ? SK.fullbloom.to : SK.sprout.to;
+    const k = clamp((g.growT || 0) / T0, 0, 1);
+    return SK.sprout.from + (to - SK.sprout.from) * k;
+  }
+  function updateGrow() {
+    const p = s.player;
+    if (skLv('sprout')) {
+      const T0 = evoOr('sprout', SK.sprout.time, SK.sprout.kiwamiTime);
+      for (const g of s.ghosts) {
+        if (g.bornAt == null || g.grown) continue;
+        const near = skLv('water') && Math.hypot(g.x - p.x, g.y - p.y) < SK.water.reach * s.zoom;
+        g.growT = (g.growT || 0) + DT * (near ? evoOr('water', SK.water.mul, SK.water.kiwami) : 1);
+        if (g.growT >= T0) {
+          g.grown = true;
+          ring(g.x, g.y, g.r, g.r + 26, 0.4, 'grow', 0, 3);
+          if (skLv('bloom')) { const R = SK.bloom.radius * s.zoom; sparks(g.x, g.y, 'grow', 14, 200); for (const e of s.enemies) if (e.hp > 0 && Math.hypot(e.x - g.x, e.y - g.y) < R + e.r) by('ghost', () => damageEnemy(e, g.power * SK.bloom.power * evoOr('bloom', 1, SK.bloom.kiwami))); }
+        }
+      }
+    }
+    // 木漏れ日：大樹の近くで回復
+    const tr = treeOf();
+    if (tr && skLv('sunbeam') && Math.hypot(tr.x - p.x, tr.y - p.y) < SK.sunbeam.reach * s.zoom) healPlayer(s.maxHp * evoOr('sunbeam', SK.sunbeam.heal, SK.sunbeam.kiwami) * DT);
+  }
+  // 経験：分身が敵を倒した
+  function ghostGotKill(g) {
+    if (!g || !skLv('exp')) return;
+    const max = evoOr('exp', SK.exp.max, SK.exp.kiwamiMax);
+    g.xp = (g.xp || 0) + 1;
+    const lv = Math.min(max, Math.floor(g.xp / SK.exp.per));
+    if (lv > (g.lv || 0)) {
+      g.lv = lv;
+      s.dnums.push({ x: g.x, y: g.y - g.r - 12 * s.zoom, text: `Lv${lv}`, kind: 'aim', t: 1, max: 1 });
+      ring(g.x, g.y, g.r, g.r + 20, 0.3, 'grow', 0, 2);
+      if (skLv('showtime')) by('ghost', () => shockwave(g.x, g.y, SK.showtime.radius, g.power * SK.showtime.power * evoOr('showtime', 1, SK.showtime.kiwami), 'ghost', g.idx));
+    }
+  }
+
+  // ---------- まとめ：分身の攻撃力・撃つ速さ・動く速さの倍率 ----------
+  function newGhostMul(g) {
+    let m = 1;
+    if (instantOn()) m *= lvOf('instant', SK.instant.mul, SK.instant.per);
+    if (s.sweepBuff > 0) m *= 1 + s.sweepBuff;
+    if (skLv('dice') && s.diceT > 0) m *= 1 + (s.diceRoll || 0) * lvOf('dice', SK.dice.per, SK.dice.perLv);
+    if (s.lotBuffT > 0) m *= 1 + SK.lottery.buff;
+    if (g.goldG) m *= SK.lucky.power;
+    if (skLv('whim') && s.whimBuff) m *= 1 + s.whimBuff;
+    if (skLv('luckchain') && !g.goldG && s.ghosts.some((o) => o.goldG)) m *= 1 + evoOr('luckchain', SK.luckchain.buff, SK.luckchain.kiwami);
+    if (hasTrait(g, 'big')) m *= SK.fatewheel.bigPower;
+    if (g.inherit) m *= 1 + g.inherit;
+    if (g.mergeN) m *= 1 + evoOr('merge', SK.merge.bonus, SK.merge.kiwami);
+    if (skLv('nestle')) {
+      const d = Math.hypot(g.x - s.player.x, g.y - s.player.y), R = nestleReach();
+      if (d < R) m *= 1 + lvOf('nestle', SK.nestle.max, SK.nestle.per) * (skLv('oneness') ? 1 : 1 - d / R);
+    }
+    if (skLv('armorweight') && skLv('heavyarmor')) m *= 1 + (s.st.evo.armorweight ? SK.armorweight.kiwami : lvOf('armorweight', SK.armorweight.buff, SK.armorweight.per));
+    if (skLv('veteran') && g.phases) m *= 1 + Math.min(s.st.evo.veteran ? SK.veteran.kiwamiCap : lvOf('veteran', SK.veteran.cap, SK.veteran.capLv), g.phases * evoOr('veteran', SK.veteran.per, SK.veteran.kiwamiPer));
+    const tr = treeOf();
+    if (tr && (g === tr || (skLv('worldtree') && Math.hypot(g.x - tr.x, g.y - tr.y) < SK.worldtree.reach * s.zoom))) m *= 1 + treeBonus(tr);
+    if (skLv('exp') && g.lv) m *= 1 + g.lv * SK.exp.buff;
+    m *= sproutMul(g);
+    return m;
+  }
+  function newGhostRate(g) {
+    let r = quickenRate();
+    if (hasTrait(g, 'rapid')) r *= SK.fatewheel.rate;
+    if (skLv('familytree') && g.inherit) r *= 1 + g.inherit * evoOr('familytree', SK.familytree.rate, SK.familytree.kiwami);
+    if (skLv('cheer') && s.player.moving) r *= 1 + evoOr('cheer', SK.cheer.rate, SK.cheer.kiwami);
+    if (skLv('settle') && !s.player.moving) r *= 1 + evoOr('settle', SK.settle.rate, SK.settle.kiwami);
+    if (s.rallyT > 0) r *= 1 + evoOr('rally', SK.rally.rate, SK.rally.kiwami);
+    if (skLv('mastery') && g.lv) r *= 1 + g.lv * evoOr('mastery', SK.mastery.rate, SK.mastery.kiwami);
+    return r;
+  }
+  // 撃った弾に、分身ごとの形を足す（血統・年輪・若木・運命の輪・重ね撃ち・残響）
+  function afterGhostShots(g, n0, target) {
+    const n1 = s.shots.length;
+    let size = 1, pierceN = 0, speed = 1;
+    if (skLv('lineage') && g.inherit) size *= 1 + g.inherit * evoOr('lineage', SK.lineage.size, SK.lineage.kiwami);
+    const tr = treeOf();
+    if (skLv('rings') && tr === g) size *= Math.min(evoOr('rings', SK.rings.cap, SK.rings.kiwami), 1 + (g.phases || 0) * SK.rings.per);
+    if (hasTrait(g, 'big')) size *= SK.fatewheel.size;
+    if (hasTrait(g, 'pierce')) pierceN += 1;
+    if (skLv('sapling') && skLv('sprout') && !g.grown) { speed *= SK.sapling.speed; pierceN += evoOr('sapling', SK.sapling.pierce, SK.sapling.kiwami); }
+    for (let i = n0; i < n1; i++) {
+      const sh = s.shots[i];
+      sh.size *= size;
+      if (pierceN) sh.passes = (sh.passes || 0) + pierceN;
+      if (speed !== 1) { sh.vx *= speed; sh.vy *= speed; }
+    }
+    // 重ね撃ち：合体した数だけ、少し角度を変えて足して撃つ
+    if (skLv('stackshot') && g.mergeN > 0 && n1 > n0) {
+      const base = s.shots[n0], k = Math.min(SK.stackshot.max, g.mergeN);
+      for (let j = 1; j <= k; j++) {
+        const a = (j % 2 ? 1 : -1) * Math.ceil(j / 2) * 0.12, c = Math.cos(a), sn = Math.sin(a);
+        const pw = base.base * SK.stackshot.per * (s.st.evo.stackshot ? 1 + SK.stackshot.kiwami : 1);
+        s.shots.push({ ...base, vx: base.vx * c - base.vy * sn, vy: base.vx * sn + base.vy * c, power: pw, base: pw, target: null, reserved: 0, hit: new Set() });
+      }
+    }
+    queueEcho(n0, s.shots.length);
+    void target;
+  }
+
+  // ---------- 倒したとき・フェーズが始まったとき ----------
+  function onKillNew(e) {
+    // 傀儡
+    if (skLv('puppet') && !e.boss) {
+      const elite = e.elite && skLv('elitepup');
+      const ch = lvOf('puppet', PU().chance, PU().per);
+      if (elite) addPuppet(e, evoOr('elitepup', SK.elitepup.time, SK.elitepup.kiwamiTime), { mul: SK.elitepup.power, force: true });
+      else if (Math.random() < ch) addPuppet(e, evoOr('puppet', PU().time, PU().kiwamiTime));
+    }
+    // 転生
+    if (skLv('reborn')) {
+      s.rebornN = (s.rebornN || 0) + 1;
+      const need = s.st.evo.reborn ? SK.reborn.kiwamiKills : Math.max(10, SK.reborn.kills - SK.reborn.per * (skLv('reborn') - 1));
+      if (s.rebornN >= need) { s.rebornN = 0; addReborn(e); }
+    }
+    // 呪縛：糸の敵が倒れると、近くの敵が傀儡に
+    if (skLv('bind') && e.threadT > 0) {
+      const n = evoOr('bind', 1, SK.bind.kiwamiCount);
+      const near = s.enemies.filter((o) => o !== e && o.hp > 0 && !o.boss).sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y)).slice(0, n);
+      for (const o of near) turnPuppet(o, SK.bind.turn);
+    }
+    // 記憶・輪廻（時）
+    if (skLv('memory')) { if (!s.distorts) s.distorts = []; s.distorts.push({ x: e.x, y: e.y, t: SK.memory.delay }); }
+    if (skLv('rebirth') && !e.revenant && !e.boss && !e.elite && Math.random() < SK.rebirth.chance) { if (!s.rebirths) s.rebirths = []; s.rebirths.push({ kind: e.kind, tier: e.tier || 1, hp: e.maxHp, x: e.x, y: e.y, t: SK.rebirth.delay }); }
+    if (e.revenant) dropShards({ ...e, carry: 0, revenant: false });   // 戻った敵：かけら2倍
+    // 寿命：老化がうつる
+    if (skLv('lifespan') && e.agedAt != null) {
+      const near = s.enemies.filter((o) => o !== e && o.hp > 0 && !o.boss && o.agedAt == null && Math.hypot(o.x - e.x, o.y - e.y) < SK.lifespan.reach * s.zoom).slice(0, evoOr('lifespan', SK.lifespan.count, SK.lifespan.kiwami));
+      for (const o of near) { o.agedAt = s.time; ring(o.x, o.y, o.r, o.r * 2, 0.3, 'time', 0, 2); }
+    }
+    // くじ
+    if (skLv('lottery') && Math.random() < lvOf('lottery', SK.lottery.chance, SK.lottery.per)) dropTickets(e);
+    // 実り・経験：倒した分身
+    const killer = e.lastIdx != null ? s.ghosts.find((g) => g.idx === e.lastIdx && !g.echo) : null;
+    if (killer) {
+      ghostGotKill(killer);
+      if (skLv('harvestfruit') && killer === treeOf()) for (let i = 0; i < evoOr('harvestfruit', SK.harvestfruit.shards, SK.harvestfruit.kiwami); i++) s.pickups.push({ x: e.x, y: e.y, vx: rand(-60, 60), vy: rand(-60, 60), life: SH.life, spin: 0, flying: false, worth: 1 });
+    }
+  }
+  function onPhaseStartNew() {
+    s.phaseClock = 0;
+    for (const g of s.ghosts) g.phases = (g.phases || 0) + 1;   // 古株・大樹：生き残ったフェーズ
+    if (treeOf() && skLv('bigtree')) { const tr = treeOf(); s.dnums.push({ x: tr.x, y: tr.y - tr.r - 14 * s.zoom, text: `大樹 +${Math.round(treeBonus(tr) * 100)}%`, kind: 'aim', t: 1.4, max: 1.4 }); }
+    s.echoQ = []; s.distorts = []; s.rebirths = []; s.tickets = [];
+    // 傀儡：元の敵を持っている傀儡は片づける（フェーズが変わったので戻さない）
+    if (s.puppets) s.puppets = s.puppets.filter((q) => !q.back);
+  }
+  // 敵が受けるダメージの倍率（糸車・風化・終焉）
+  function newTakenMul(e) {
+    let m = 1;
+    if (e.threadT > 0 && skLv('spindle')) m *= 1 + evoOr('spindle', SK.spindle.dmg, SK.spindle.kiwami);
+    if (e.agedAt != null) {
+      if (skLv('weather')) m *= 1 + evoOr('weather', SK.weather.dmg, SK.weather.kiwami);
+      if (skLv('demise') && s.time - e.agedAt >= SK.demise.after) m *= SK.demise.mul;
+    }
+    return m;
+  }
+  // 敵の動く速さの倍率（縛り糸・時差・時の重み・ルーレットの氷）
+  function newSlow(e) {
+    let k = 1;
+    if (e.threadT > 0 && skLv('tiethread')) k *= 1 - evoOr('tiethread', SK.tiethread.slow, SK.tiethread.kiwami);
+    if (e.lagT > 0) k *= 1 - SK.timelag.slow;
+    if (e.agedAt != null && skLv('timeweight')) k *= 1 - evoOr('timeweight', SK.timeweight.slow, SK.timeweight.kiwami);
+    if (rltOn('ice') && !e.boss) k *= 0.6;
+    return e.boss ? 1 - (1 - k) * 0.5 : k;
+  }
+  // 分身の弾が当たったとき（糸・老化・時差）
+  function onGhostHitNew(e, sh) {
+    if (skLv('bind')) e.threadT = SK.bind.time;
+    if (skLv('aging') && !e.boss && e.agedAt == null) e.agedAt = s.time;
+    if (sh && sh.isEcho && skLv('timelag')) e.lagT = evoOr('timelag', SK.timelag.time, SK.timelag.kiwami);
+    if (sh) e.lastIdx = sh.idx;
+  }
+  function updateNewRoads() {
+    if (s.over) return;
+    by('puppet', updatePuppets);
+    by('puppet', updateReborns);
+    updateThreads();
+    for (const e of s.enemies) if (e.lagT > 0) e.lagT -= DT;
+    updateTime();
+    updateLuck();
+    updateBond();
+    updateGuard();
+    updateGrow();
+  }
+
   // 射手の型：射撃・速射・狙撃・追尾弾・弾幕
   function updateShoot() {
     const p = s.player;
@@ -713,7 +1376,7 @@ export function createGame() {
         bodyShot(t, power, opts);
         sfx(snipe ? 'sk_snipe' : opts.homing ? 'sk_homing' : skLv('rapid') ? 'sk_rapid' : 'sk_shoot', rand(0.95, 1.05));
         if (s.st.evo.rapid) bodyShot(t, power * BS.rapid.kiwamiPower, { ...opts, ang: BS.rapid.spread });   // 極速射：2発ずつ（2発目は弱め）
-        const speed = s.st.rate * comboMul() * (1 + BS.rapid.per * skLv('rapid')) * frenzyRate();
+        const speed = s.st.rate * comboMul() * (1 + BS.rapid.per * skLv('rapid')) * frenzyRate() * quickenRate();
         p.shootCd = BS.shoot.interval * (snipe ? BS.snipe.slow : 1) / speed;
       }
     }
@@ -1809,6 +2472,7 @@ export function createGame() {
     if (s.over) return;
     by('shoot', updateShoot);
     by('blood', updateBlood);
+    updateNewRoads();
     by('dash', updateDash);
     by('trap', updateTraps);
     s.dmgSrc = 'body';
@@ -1907,6 +2571,7 @@ export function createGame() {
       healPlayer(old.donateCost * (SK.kin.base + SK.kin.per * (skLv('kin') - 1)) * (s.st.evo.kin ? SK.kin.kiwami : 1));
       ring(s.player.x, s.player.y, s.player.r, s.player.r * 2, 0.25, 'blood', 0, 2);
     }
+    onGhostEvicted(old);
     // 置き土産：押し出された分身の場所に、光の罠が残る
     if (skLv('keepsake')) placeTrap(old.x, old.y, 'light', old.power * SK.keepsake.power * (1 + SK.keepsake.per * (skLv('keepsake') - 1)), old.idx, old.r, true);
     // 仕込み：押し出された分身の場所に、強い地雷
@@ -2025,7 +2690,8 @@ export function createGame() {
   const aimPower = (g) => { const st = g.straight == null ? 1 : g.straight; return DM.aimMin + (DM.aimMax - DM.aimMin) * st; };
   function ghostFire(g, target, power) {
     const n0 = s.shots.length;
-    ghostFire0(g, target, power * bloodMul(g));
+    ghostFire0(g, target, power * bloodMul(g) * newGhostMul(g));
+    afterGhostShots(g, n0, target);
     // 赤い光：献血した分身の弾が大きくなる
     if (skLv('redglow') && donated(g)) {
       const k = SK.redglow.size * (1 + SK.redglow.per * (skLv('redglow') - 1)) * (s.st.evo.redglow ? SK.redglow.kiwami / SK.redglow.size : 1);
@@ -2090,6 +2756,7 @@ export function createGame() {
       damageEnemy(e, beam.power * mul, true);
       addCombo();
       hitByGhost(e);
+      onGhostHitNew(e, { idx: g.idx });
     }
     if (hitAny) s.stats.hits++;
     s.lasers.push({ x1: g.x, y1: g.y, x2: g.x + dx * len, y2: g.y + dy * len, w: half, life: SK.laser.life, max: SK.laser.life, idx: g.idx });
@@ -2169,6 +2836,7 @@ export function createGame() {
       }
       s.ghosts.push(main);
       ghostSpawnFx(main);
+      onGhostBorn(main);
       logTrail(clip);
       // 生まれた分身の上に、命中率を出す
       const ny = Math.max(16, main.y - 14 * s.zoom);
@@ -2273,6 +2941,7 @@ export function createGame() {
     // 大きさは強さで決まるが、後半に画面が分身で埋まらないように上限をつける（巨大化の一番大きい分身だけ、上限も大きく）
     const maxR = G.maxRadius * s.zoom * (g === s.big && skLv('giant') ? G.giantMaxMul * (titanOn() ? 1.3 : 1) : 1);
     g.r = Math.min(maxR, radiusOf(g.power) * G.sizeMul);
+    if (skLv('bigtree') && g === treeOf()) g.r = Math.min(maxR, g.r * (1 + Math.min(SK.bigtree.sizeCap, (g.phases || 0) * SK.bigtree.size)));   // 大樹：少し大きく
     // おとり：分身がHPを持つ（最大HPは攻撃力に比例。受けたダメージ g.lost を引いた残りが今のHP）
     const dl = skLv('decoy');
     if (dl) {
@@ -2339,7 +3008,7 @@ export function createGame() {
     const advance = T.ghostSpeed.value * s.st.ghostSpeed * DT;
     const rl = skLv('repair');
     for (const g of s.ghosts) {
-      moveGhost(g, advance);
+      moveGhost(g, advance * (hasTrait(g, 'fast') ? SK.fatewheel.speed : 1));
       g.awe = aweReach(g);   // 描画用（威圧の輪）
       // 修復：分身のHPが少しずつ戻る（極：戻った量の一部で本体も回復）
       if (rl && g.lost > 0) {
@@ -2473,7 +3142,7 @@ export function createGame() {
       p.fireCd -= DT;
       if (p.fireCd <= 0) {
         const t = nearestEnemy(p, range());
-        if (t) { fire(p, t, 'player', 0, P.power * s.st.attack); p.fireCd = P.fireInterval / (s.st.rate * comboMul() * frenzyRate()); }
+        if (t) { fire(p, t, 'player', 0, P.power * s.st.attack); p.fireCd = P.fireInterval / (s.st.rate * comboMul() * frenzyRate() * quickenRate()); }
       }
     }
 
@@ -2484,7 +3153,7 @@ export function createGame() {
         g.fireCd -= DT;
         if (g.fireCd <= 0) {
           const t = nearestEnemy(g, range());
-          if (t) { ghostFire(g, t, g.power); g.fireCd = G.fireInterval / (s.st.ghostRate * comboMul() * rateMul); }
+          if (t) { ghostFire(g, t, g.power); g.fireCd = G.fireInterval / (s.st.ghostRate * comboMul() * rateMul * newGhostRate(g)); }
         }
       }
     } else {
@@ -2599,7 +3268,7 @@ export function createGame() {
           const dealt = Math.min(sh.power * mul, e.hp);
           damageEnemy(e, dealt, true, false, sh.crit ? 'crit' : 'hit');
           addCombo();
-          if (ghost) hitByGhost(e);
+          if (ghost) { hitByGhost(e); onGhostHitNew(e, sh); }
           sfx('hit', rand(0.9, 1.1));
           if (ghost && skLv('thunder') && skLv('chainbolt')) chainBolt(e, dealt);
           if (ghost && skLv('freeze')) chillHit(e);
@@ -2806,6 +3475,7 @@ export function createGame() {
     if (p.drawMode) amount *= DM.damage;   // 描いている間は、受けるダメージが増える
     if (s.bossPhase) amount *= bossDmgMul();   // ボス戦：後ろのボスほど痛い
     amount *= potionMul('hurt');               // ふしぎな薬
+    amount *= guardCut(from || s.hitFrom);     // 守の道：受けるダメージを減らす
     // 生命の泉：たまったシールドが先に減る
     if (s.lifeShield > 0) {
       const used = Math.min(s.lifeShield, amount);
@@ -3127,10 +3797,12 @@ export function createGame() {
   // 全部の印が同時に満ち、同時にはじけて現れる
   function updateWaveMarks() {
     if (!s.waveMarks.length || s.timeStop > 0) return;
+    const popped = [];
     for (const w of s.waveMarks) {
       w.t -= DT;
       if (w.t > 0) continue;
       for (const e of w.ents) {
+        popped.push(e);
         e.stunT = Math.max(e.stunT || 0, WV.appear); e.appearT = e.appearMax = WV.appear;
         s.enemies.push(e);
         flash(e.x, e.y, e.r * 3, 0.16, 'white');
@@ -3139,6 +3811,7 @@ export function createGame() {
       }
     }
     s.waveMarks = s.waveMarks.filter((w) => w.t > 0);
+    if (popped.length) onWaveAppear(popped);   // 刹那・先手・瞬殺
   }
 
   function updateEnemies() {
@@ -3176,7 +3849,7 @@ export function createGame() {
       if (e.stunT > 0) e.stunT -= DT;
       if (e.appearT > 0) e.appearT -= DT;
       if (e.trapSlowT > 0) e.trapSlowT -= DT;
-      const slow = aweSlow(e) * iceSlow(e) * (e.stunT > 0 ? 0 : 1) * (e.trapSlowT > 0 ? SK.trap.slow : 1) * (e.boss && e.inPullT > 0 ? 1 - SK.pull.bossSlow : 1);   // 引力：ボスは引き寄せられない代わりに遅くなる
+      const slow = aweSlow(e) * iceSlow(e) * newSlow(e) * (e.stunT > 0 ? 0 : 1) * (e.trapSlowT > 0 ? SK.trap.slow : 1) * (e.boss && e.inPullT > 0 ? 1 - SK.pull.bossSlow : 1);   // 引力：ボスは引き寄せられない代わりに遅くなる
       if (e.chest) { e.vx = 0; e.vy = 0; }   // 宝の山の宝箱は動かない
       // 画面の外にしばらくいる敵は、画面の中へ入ってくる（外から撃つだけ・うろうろするだけにしない）
       if (!e.boss && !inView(e)) {
@@ -3254,13 +3927,13 @@ export function createGame() {
     const W = s.world.w, H = s.world.h;
     for (const b of s.enemyShots) {
       if (!frozen) {
-        b.x += b.vx * DT;
-        b.y += b.vy * DT;
+        b.x += b.vx * DT * (b.slowK || 1);   // 逆境・構え：本体のまわりでは遅くなる
+        b.y += b.vy * DT * (b.slowK || 1);
         b.life -= DT;
       }
       const slip = skLv('nimble') && s.st.evo.nimble && p.moving;   // 極身軽：動いている間は弾をすり抜ける
       if (!s.over && p.inv <= 0 && !slip && Math.hypot(b.x - p.x, b.y - p.y) < b.r + playerHitR()) {
-        hurtPlayer(b.damage, null);
+        s.hitFrom = b; hurtPlayer(b.damage, null); s.hitFrom = null;
         b.life = 0;
       } else if (skLv('nimble') && p.moving && !b.nimbleSfx && Math.hypot(b.x - p.x, b.y - p.y) < b.r + p.r * P.hitRatio) { b.nimbleSfx = true; skSfx('nimble'); }
       // おとり：分身にも敵の弾が当たる
@@ -3323,6 +3996,7 @@ export function createGame() {
         if (e.boss) { bossDefeated(e); continue; }
         dropShards(e);
         if (e.elite && e.burstOf) eliteBurst(e);
+        onKillNew(e);
         // 吸血：倒すたびにHPが少し回復
         if (skLv('vampire')) skSfx('vampire');
         if (skLv('vampire')) healPlayer(s.maxHp * (s.st.evo.vampire ? SK.vampire.kiwamiHeal : SK.vampire.heal));
@@ -3361,7 +4035,7 @@ export function createGame() {
     // 群れ：1匹ずつは落とさず、固まりを全部倒したときに packShards 個（大きい群れはその倍）
     if (e.pack && !e.elite) { e.pack.left--; if (e.pack.left > 0) return; }
     const per = e.pack && !e.elite ? ET[e.kind].packShards || 3 : (ET[e.kind] && ET[e.kind].shards) || 1;   // 種類ごとに決まった数（大きい敵はその倍）
-    const exact = (e.elite && e.burstOf ? per * (e.burstOf.tier || 1) * CONFIG.elite.shards : per * (e.tier || 1)) * s.st.shard * (e.gold ? EV.goldShards : 1);   // 金色の敵（黄金の時間・宝の山）はかけら5倍
+    const exact = (e.elite && e.burstOf ? per * (e.burstOf.tier || 1) * CONFIG.elite.shards : per * (e.tier || 1)) * s.st.shard * luckShardMul() * (e.gold ? EV.goldShards : 1);   // 金色の敵（黄金の時間・宝の山）はかけら5倍
     const n = Math.floor(exact) + (Math.random() < exact % 1 ? 1 : 0);
     const drop = (worth) => {
       const a = rand(0, Math.PI * 2);
@@ -4652,6 +5326,7 @@ export function createGame() {
       s.dnums.push({ x: s.player.x, y: s.player.y - s.player.r - 18 * s.zoom, text: `痛みの記憶 +${Math.round(s.painBuff * 100)}%`, kind: 'aim', t: 1.6, max: 1.6 });
     }
     s.painTaken = 0;
+    onPhaseStartNew();
     if (skLv('keeper') && skLv('shortcut')) skSfx('shortcut');
     // 貯金：たまっていたかけらが戻ってくる
     if (s.bank >= 1) { skSfx('savings'); s.shards = Math.floor(s.bank); s.bank -= Math.floor(s.bank); }

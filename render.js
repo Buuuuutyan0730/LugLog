@@ -1,9 +1,9 @@
 // 描画担当。game.js が作った状態を読んで描くだけで、状態は書き換えない。
 
-import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261130173209';
-import { makeForms } from './forms.js?v=20261130173209';
-import { CONFIG } from './config.js?v=20261130173209';
-import { drawComet } from './events.js?v=20261130173209';
+import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261130174210';
+import { makeForms } from './forms.js?v=20261130174210';
+import { CONFIG } from './config.js?v=20261130174210';
+import { drawComet } from './events.js?v=20261130174210';
 const SK_DOOM = CONFIG.skill.doom.time;   // 死の宣告：倒れるまでの秒数（印の輪の減り方）
 
 function particleColor(pt, alpha = 1) {
@@ -12,6 +12,10 @@ function particleColor(pt, alpha = 1) {
   if (pt.kind === 'white') return `rgba(255, 255, 255, ${alpha})`;
   if (pt.kind === 'comet') return `rgba(127, 233, 255, ${alpha})`;
   if (pt.kind === 'blood') return `rgba(255, 74, 94, ${alpha})`;
+  if (pt.kind === 'puppet') return `rgba(63, 212, 154, ${alpha})`;
+  if (pt.kind === 'time') return `rgba(177, 140, 255, ${alpha})`;
+  if (pt.kind === 'luck') return `rgba(255, 122, 200, ${alpha})`;
+  if (pt.kind === 'grow') return `rgba(200, 224, 74, ${alpha})`;
   if (pt.kind === 'shard') return THEME.shard;
   return THEME.playerGlow;
 }
@@ -852,7 +856,7 @@ export function createRenderer(canvas, view) {
     const groups = new Map();
     for (const sh of state.shots) {
       const ice = sh.owner === 'ice' || sh.owner === 'blade';   // 砕氷の破片・千刃：白っぽい水色
-      const c = sh.blood ? '#ff4a5e' : sh.gold ? '#ffd84a' : sh.owner === 'player' ? THEME.playerShot : ice ? '#bff4ff' : ghostColor(sh.idx);   // 血の弾は赤
+      const c = sh.owner === 'puppet' ? '#3fd49a' : sh.blood ? '#ff4a5e' : sh.gold ? '#ffd84a' : sh.owner === 'player' ? THEME.playerShot : ice ? '#bff4ff' : ghostColor(sh.idx);   // 血の弾は赤
       const halo = sh.blood ? '#ff2040' : sh.owner === 'player' ? THEME.playerGlow : ice ? '#7fe3ff' : sh.redglow ? '#ff4a5e' : c;   // 赤い光：献血した分身の弾は赤い光をまとう
       const w = Math.round(sh.size * 4) / 2;   // 太さも同じものをまとめる
       const key = c + '|' + halo + '|' + w;
@@ -2245,6 +2249,102 @@ export function createRenderer(canvas, view) {
     }
     ctx.restore();
   }
+  // ===== 傀儡・時・運・絆・守・育成の道の見た目 =====
+  //   傀儡・転生分身：敵の形のまま、緑で塗って白いふち（味方だと分かるように）
+  function drawPuppets(state, t) {
+    const L = [...(state.puppets || []), ...(state.reborns || [])];
+    if (!L.length) return;
+    ctx.save();
+    for (const q of L) {
+      const fade = q.max ? Math.min(1, q.t / 0.6) : 1;
+      ctx.save();
+      ctx.translate(q.x, q.y);
+      if (q.kind !== 'tank' && q.kind !== 'bomber' && q.kind !== 'thief') ctx.rotate(q.ang || 0);
+      enemyShape(q);
+      ctx.globalAlpha = 0.8 * fade;
+      ctx.fillStyle = q.reborn ? 'rgba(63, 212, 154, 0.45)' : '#2fae80';
+      ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = '#eafff6';
+      if (q.reborn) { ctx.setLineDash([3, 3]); ctx.lineDashOffset = -t * 10; }
+      ctx.stroke();
+      ctx.restore();
+      // 操り糸の線（上へ伸びる）
+      if (!q.reborn) {
+        ctx.globalAlpha = 0.5 * fade; ctx.strokeStyle = '#7fffd0'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(q.x, q.y - q.r); ctx.lineTo(q.x + Math.sin(t * 3 + q.x) * 3, q.y - q.r - 16); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  // 敵に付いた印：呪縛の糸（緑の線）・老化（紫の点）
+  function drawEnemyMarks(state, t) {
+    ctx.save();
+    for (const e of state.enemies) {
+      if (e.hp <= 0) continue;
+      if (e.threadT > 0) {
+        ctx.globalAlpha = 0.7; ctx.strokeStyle = '#3fd49a'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(e.x, e.y - e.r); ctx.quadraticCurveTo(e.x + 6, e.y - e.r - 10, e.x + Math.sin(t * 4) * 4, e.y - e.r - 20); ctx.stroke();
+      }
+      if (e.agedAt != null) {
+        ctx.globalAlpha = 0.85; ctx.fillStyle = '#b18cff';
+        ctx.beginPath(); ctx.arc(e.x, e.y - e.r - 5, 2.2, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(177,140,255,0.5)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, (state.time - e.agedAt) / 10)); ctx.stroke();
+      }
+      if (e.revenant) { ctx.globalAlpha = 0.6; ctx.strokeStyle = '#b18cff'; ctx.lineWidth = 1.5; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 4, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+    }
+    ctx.restore();
+  }
+  // くじ（ピンクの券）
+  function drawTickets(state, t) {
+    if (!state.tickets || !state.tickets.length) return;
+    ctx.save();
+    for (const k of state.tickets) {
+      const blink = k.life < 2 ? 0.5 + 0.5 * Math.sin(t * 20) : 1;
+      ctx.globalAlpha = blink;
+      ctx.save(); ctx.translate(k.x, k.y); ctx.rotate(Math.sin(t * 3 + k.x) * 0.25);
+      ctx.fillStyle = k.big ? '#ffd84a' : '#ff7ac8'; ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 8;
+      ctx.fillRect(-7, -4.5, 14, 9);
+      ctx.shadowBlur = 0; ctx.fillStyle = '#1a0f2a'; ctx.fillRect(-4, -1, 8, 2);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  // 分身の飾り：金色の分身・合体（二重の輪）・大樹（葉の輪）・経験のLv（点）・育つ途中（芽）
+  function drawGhostExtras(state, t) {
+    const sk = (state.st && state.st.sk) || {};
+    const tree = sk.bigtree ? state.ghosts.find((g) => !g.echo) : null;
+    ctx.save();
+    for (const g of state.ghosts) {
+      if (g.goldG) { ctx.globalAlpha = 0.9; ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(g.x, g.y, g.r + 4, 0, Math.PI * 2); ctx.stroke(); }
+      if (g.mergeN > 0) {
+        ctx.globalAlpha = 0.7; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(g.x, g.y, g.r + 6, 0, Math.PI * 2); ctx.stroke();
+        if (sk.harmony) { ctx.globalAlpha = 0.18 + 0.08 * Math.sin(t * 4); ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(g.x, g.y, g.r + 25 * (state.zoom || 1), 0, Math.PI * 2); ctx.fill(); }
+      }
+      if (g === tree) {
+        ctx.globalAlpha = 0.8; ctx.fillStyle = '#c8e04a';
+        for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + t * 0.6; ctx.beginPath(); ctx.ellipse(g.x + Math.cos(a) * (g.r + 6), g.y + Math.sin(a) * (g.r + 6), 3, 1.6, a, 0, Math.PI * 2); ctx.fill(); }
+      }
+      if (g.lv > 0) {
+        ctx.globalAlpha = 0.9; ctx.fillStyle = '#c8e04a';
+        const n = g.lv, w = n * 4;
+        for (let i = 0; i < n; i++) ctx.fillRect(g.x - w / 2 + i * 4, g.y + g.r + 4, 2.5, 2.5);
+      }
+      if (sk.sprout && g.bornAt != null && !g.grown) {
+        ctx.globalAlpha = 0.85; ctx.strokeStyle = '#c8e04a'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(g.x, g.y - g.r); ctx.lineTo(g.x, g.y - g.r - 6); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(g.x - 2.5, g.y - g.r - 6, 2.5, 1.2, -0.5, 0, Math.PI * 2); ctx.ellipse(g.x + 2.5, g.y - g.r - 6, 2.5, 1.2, 0.5, 0, Math.PI * 2); ctx.fillStyle = '#c8e04a'; ctx.fill();
+      }
+    }
+    // 守：敵の弾が遅くなる広さ
+    if (state.slowField2 > 0) {
+      ctx.globalAlpha = 0.25 + 0.1 * Math.sin(t * 3); ctx.strokeStyle = '#9fb4cc'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 5]);
+      ctx.beginPath(); ctx.arc(state.player.x, state.player.y, state.slowField2, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
   // 現れたばかりの敵：白く光って、だんだん元の色に
   function drawAppear(state) {
     ctx.save();
@@ -2950,7 +3050,7 @@ export function createRenderer(canvas, view) {
   }
 
   function draw(state, t) {
-    if (state.ghostsHidden) state = { ...state, ghosts: [], big: null, links: [], linksStrong: null };   // フェーズの間（戻る・カード選び・できごと）は分身を描かない
+    if (state.ghostsHidden) state = { ...state, ghosts: [], big: null, links: [], linksStrong: null, reborns: [] };   // フェーズの間（戻る・カード選び・できごと）は分身を描かない
     {
       const busy = state.enemies.length + (state.shots ? state.shots.length : 0) * 0.5 + (state.ghosts ? state.ghosts.length : 0) * 3 + (state.enemyShots ? state.enemyShots.length : 0) * 0.5;
       lod = busy > 160 ? 0 : busy > 90 ? 0.5 : 1;
@@ -2994,8 +3094,12 @@ export function createRenderer(canvas, view) {
     drawPickups(state, t);
     drawShots(state);
     drawEnemies(state, t, 'rest');
+    drawEnemyMarks(state, t);
     drawAppear(state);
+    drawPuppets(state, t);
+    drawTickets(state, t);
     drawGhosts(state, t);
+    drawGhostExtras(state, t);
     drawLasers(state);
     drawPillars(state, t);
     drawThunder(state, t);
