@@ -1,9 +1,9 @@
 // 描画担当。game.js が作った状態を読んで描くだけで、状態は書き換えない。
 
-import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261130172208';
-import { makeForms } from './forms.js?v=20261130172208';
-import { CONFIG } from './config.js?v=20261130172208';
-import { drawComet } from './events.js?v=20261130172208';
+import { THEME, ghostColor, PREFS, tickRainbow } from './theme.js?v=20261130173209';
+import { makeForms } from './forms.js?v=20261130173209';
+import { CONFIG } from './config.js?v=20261130173209';
+import { drawComet } from './events.js?v=20261130173209';
 const SK_DOOM = CONFIG.skill.doom.time;   // 死の宣告：倒れるまでの秒数（印の輪の減り方）
 
 function particleColor(pt, alpha = 1) {
@@ -11,6 +11,7 @@ function particleColor(pt, alpha = 1) {
   if (pt.kind === 'enemy') return alpha === 1 ? THEME.enemy : `rgba(${THEME.enemyRgbA}, ${alpha})`;
   if (pt.kind === 'white') return `rgba(255, 255, 255, ${alpha})`;
   if (pt.kind === 'comet') return `rgba(127, 233, 255, ${alpha})`;
+  if (pt.kind === 'blood') return `rgba(255, 74, 94, ${alpha})`;
   if (pt.kind === 'shard') return THEME.shard;
   return THEME.playerGlow;
 }
@@ -789,6 +790,15 @@ export function createRenderer(canvas, view) {
 
       ctx.globalAlpha = a;
       const look = g.look || state.ghostLook || null;
+      // 献血した分身：体のまわりに赤い輪
+      if (g.donated || (state.st && state.st.sk.donate && state.st.sk.bloodking)) {
+        ctx.save();
+        ctx.globalAlpha = a * (0.8 + 0.2 * Math.sin(t * 5));
+        ctx.strokeStyle = '#ff4a5e'; ctx.lineWidth = 2.4;
+        ctx.shadowColor = '#ff2040'; ctx.shadowBlur = 8;
+        ctx.beginPath(); ctx.arc(g.x, g.y, g.r + 3, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
       // まっすぐな線から生まれた分身（弾がよく当たる）：体のまわりに細い水色の輪がゆっくり回る
       if (g.straight != null) {
         const k = straightGlow(g.straight);
@@ -842,8 +852,8 @@ export function createRenderer(canvas, view) {
     const groups = new Map();
     for (const sh of state.shots) {
       const ice = sh.owner === 'ice' || sh.owner === 'blade';   // 砕氷の破片・千刃：白っぽい水色
-      const c = sh.gold ? '#ffd84a' : sh.owner === 'player' ? THEME.playerShot : ice ? '#bff4ff' : ghostColor(sh.idx);
-      const halo = sh.owner === 'player' ? THEME.playerGlow : ice ? '#7fe3ff' : c;
+      const c = sh.blood ? '#ff4a5e' : sh.gold ? '#ffd84a' : sh.owner === 'player' ? THEME.playerShot : ice ? '#bff4ff' : ghostColor(sh.idx);   // 血の弾は赤
+      const halo = sh.blood ? '#ff2040' : sh.owner === 'player' ? THEME.playerGlow : ice ? '#7fe3ff' : sh.redglow ? '#ff4a5e' : c;   // 赤い光：献血した分身の弾は赤い光をまとう
       const w = Math.round(sh.size * 4) / 2;   // 太さも同じものをまとめる
       const key = c + '|' + halo + '|' + w;
       let g = groups.get(key);
@@ -855,7 +865,7 @@ export function createRenderer(canvas, view) {
     const path = (g) => {
       ctx.beginPath();
       for (const sh of g.list) {
-        const tail = 0.02 + sh.size * 0.004;
+        const tail = sh.spear ? 0.07 : 0.02 + sh.size * 0.004;   // 血の槍は細長く
         ctx.moveTo(sh.x - sh.vx * tail, sh.y - sh.vy * tail);
         ctx.lineTo(sh.x, sh.y);
       }
@@ -2873,6 +2883,18 @@ export function createRenderer(canvas, view) {
     ctx.strokeRect(lw / 2, lw / 2, W - lw, H - lw);
     ctx.restore();
   }
+  // 狂化：画面のふちが赤く脈打つ
+  function drawFrenzy(state, t) {
+    if (!state.frenzyNow) return;
+    const W = canvas.width, H = canvas.height;
+    const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.75);
+    g.addColorStop(0, 'rgba(255,40,70,0)');
+    g.addColorStop(1, 'rgba(255,30,60,0.6)');
+    ctx.globalAlpha = 0.6 + 0.3 * Math.sin(t * 6);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+  }
   function drawHurt(state) {
     if (state.hurtFlash <= 0) return;
     const W = canvas.width, H = canvas.height;
@@ -3000,6 +3022,7 @@ export function createRenderer(canvas, view) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (!state.noVignette) drawVignette();   // アイコン用の絵では、ふちを暗くしない
     drawDrawEdge(state, t);
+    drawFrenzy(state, t);
     drawHurt(state);
     drawBossFx(state, t);
   }

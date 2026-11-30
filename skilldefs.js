@@ -1,4 +1,4 @@
-// スキルの一覧（6つの系統：影・本体・罠・現象・星環・収穫／115個）。名前と種類と、樹形図のつながり。
+// スキルの一覧（系統：影・本体・罠・現象・星環・収穫・血…）。名前と種類と、樹形図のつながり。
 //   アイコンは icons.js の sk_<id>。効果の説明は下の SKILL_TEXT（書いてあるもの＝もう動くもの）
 export const SKILL_ROADS = [
   { id: 'ghost', name: '影', skills: [
@@ -128,6 +128,24 @@ export const SKILL_ROADS = [
     { id: 'vampire', name: '吸血', kind: '両立' },
     { id: 'immortal', name: '不老不死', kind: '奥義' },
   ] },
+  { id: 'blood', name: '血', skills: [
+    { id: 'kekki', name: '血気', kind: '入口' },
+    { id: 'bloodshot', name: '血弾', kind: '目覚め' },
+    { id: 'bloodspear', name: '血の槍', kind: '分岐' },
+    { id: 'splatter', name: '血しぶき', kind: '分岐' },
+    { id: 'circulate', name: '血の巡り', kind: '両立' },
+    { id: 'bloodstorm', name: '鮮血の嵐', kind: '奥義' },
+    { id: 'donate', name: '献血', kind: '目覚め' },
+    { id: 'thickblood', name: '濃い血', kind: '分岐' },
+    { id: 'kin', name: '血族', kind: '分岐' },
+    { id: 'redglow', name: '赤い光', kind: '両立' },
+    { id: 'bloodking', name: '血の王', kind: '奥義' },
+    { id: 'frenzy', name: '狂化', kind: '目覚め' },
+    { id: 'redeye', name: '紅眼', kind: '分岐' },
+    { id: 'rage', name: '激昂', kind: '分岐' },
+    { id: 'painmem', name: '痛みの記憶', kind: '両立' },
+    { id: 'shura', name: '修羅', kind: '奥義' },
+  ] },
 ];
 
 // ---------- 効果を入れたスキルの説明 ----------
@@ -249,6 +267,23 @@ export const SKILL_TEXT = {
   vampire: { desc: '敵を倒すたびに、HPが少し回復する', evoDesc: '回復が2倍になる' },
   immortal: { desc: 'HPが0になったとき、最大HPの半分で1回だけ復活する（フェーズごと）' },
   blink:  { desc: '止まった状態から動き出す瞬間、進む向きへ瞬間移動して切り裂く（4秒ごと）' },
+  // ===== 血の道 =====
+  kekki:      { desc: 'HPが減っているほど、分身の攻撃力が上がる（HPが0に近いとき +30%。Lvで +10%）', evoDesc: '上がり方が2倍になる' },
+  bloodshot:  { desc: '3秒ごとにHPを少し使い、本体から強い血の弾を撃つ（Lvで威力↑）', evo: '血の雨', evoDesc: '血の弾を2発ずつ撃つ' },
+  bloodspear: { desc: '血の弾が細長い槍になり、並んだ敵をすべて貫く（Lvで威力↑）', evoDesc: '槍の威力が1.5倍になる' },
+  splatter:   { desc: '血の弾が当たると血が飛び散り、まわりの敵にもダメージ（Lvで威力↑）', evoDesc: '飛び散る広さが2倍になる' },
+  circulate:  { desc: '血の弾で敵を倒すと、使ったHPが戻る（Lv1で60%、Lvで +10%）', evoDesc: '戻るHPが2倍になる' },
+  bloodstorm: { desc: 'HPが半分以下の間、血の弾を0.5秒ごとに撃つ' },
+  donate:     { desc: '分身を描くときHPを少し使い、その分身の攻撃力 +30%（Lvで +5%）', evo: '献身', evoDesc: '上がる攻撃力が2倍になる' },
+  thickblood: { desc: '献血に使うHPが2倍になる代わりに、その分身の攻撃力 +80%（Lvで +10%）', evoDesc: '上がる攻撃力が +150% になる' },
+  kin:        { desc: '献血した分身が押し出されるとき、使ったHPが戻る（Lv1で50%、Lvで +12.5%）', evoDesc: '戻るHPが2倍になる' },
+  redglow:    { desc: '献血した分身の弾が1.5倍大きくなり、当たりやすくなる（Lvで +10%）', evoDesc: '弾の大きさが2倍になる' },
+  bloodking:  { desc: '全部の分身が、HPを使わずに献血した状態になる' },
+  frenzy:     { desc: 'HPが30%以下の間、分身と本体の撃つ速さ +30%（Lvで +5%）', evo: '狂戦士', evoDesc: '上がる速さが2倍になる' },
+  redeye:     { desc: '狂化している間、分身の弾の威力が2倍（Lvで +0.25倍）', evoDesc: 'さらに +0.5倍' },
+  rage:       { desc: 'ダメージを受けるたび3秒、分身の攻撃力 +10%（5回まで重なる。Lvで +2%）', evoDesc: '1回で +20% になる' },
+  painmem:    { desc: '受けたダメージが多いほど、次のフェーズの始め10秒、分身の攻撃力が上がる（最大 +50%）', evoDesc: '上がり方と上限が2倍になる' },
+  shura:      { desc: 'HPが最大HPの30%より上に戻らない代わりに、狂化がずっと続き、上がる速さが1.5倍' },
 };
 
 export const SKILL_MAX = 5;

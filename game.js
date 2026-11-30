@@ -1,11 +1,11 @@
 // ゲームの計算・動き担当。画面（canvas や HTML）には一切触れない。
 // 計算は 1秒に60回の一定の刻みで進める（分身の再現がズレないようにするため）
 
-import { CONFIG } from './config.js?v=20261130172208';
-import { spawnPop, stepParticle } from './pops.js?v=20261130172208';
-import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261130172208';
-import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261130172208';
-import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261130172208';
+import { CONFIG } from './config.js?v=20261130173209';
+import { spawnPop, stepParticle } from './pops.js?v=20261130173209';
+import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261130173209';
+import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261130173209';
+import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261130173209';
 
 export const DT = 1 / 60;
 const T = CONFIG.tuning;
@@ -615,6 +615,81 @@ export function createGame() {
     if (opts.homing) { sh.homing = true; sh.life *= BS.homing.life; }
     if (opts.bounce) sh.bounce = 1;
   }
+  // ---------- 血の道（HPを使って強くなる） ----------
+  const hpRatio = () => clamp(s.hp / Math.max(1, s.maxHp), 0, 1);
+  // 狂化：HPが少ない間（修羅ならいつも）
+  const frenzyOn = () => !!skLv('frenzy') && (!!skLv('shura') || hpRatio() <= SK.frenzy.under);
+  // 狂化：分身と本体の撃つ速さの倍率
+  function frenzyRate() {
+    if (!frenzyOn()) return 1;
+    let add = (SK.frenzy.rate + SK.frenzy.per * (skLv('frenzy') - 1)) * (s.st.evo.frenzy ? 2 : 1);
+    if (skLv('shura')) add *= SK.shura.mul;
+    return 1 + add;
+  }
+  // 献血した分身か（血の王ならみんな）
+  const donated = (g) => !!(g && (g.donated || (skLv('donate') && skLv('bloodking'))));
+  function donateBonus() {
+    if (skLv('thickblood')) return s.st.evo.thickblood ? SK.thickblood.kiwami : SK.thickblood.bonus + SK.thickblood.per * (skLv('thickblood') - 1);
+    return (SK.donate.bonus + SK.donate.per * (skLv('donate') - 1)) * (s.st.evo.donate ? 2 : 1);
+  }
+  // 分身の弾の威力の倍率（血気・献血・紅眼・激昂・痛みの記憶）
+  function bloodMul(g) {
+    let m = 1;
+    const kl = skLv('kekki');
+    if (kl) m *= 1 + (1 - hpRatio()) * (SK.kekki.base + SK.kekki.per * (kl - 1)) * (s.st.evo.kekki ? 2 : 1);
+    if (skLv('donate') && donated(g)) m *= 1 + donateBonus();
+    if (skLv('redeye') && frenzyOn()) m *= SK.redeye.mul + SK.redeye.per * (skLv('redeye') - 1) + (s.st.evo.redeye ? SK.redeye.kiwami : 0);
+    if (skLv('rage') && s.rageN > 0) m *= 1 + s.rageN * (s.st.evo.rage ? SK.rage.kiwami : SK.rage.per + SK.rage.perLv * (skLv('rage') - 1));
+    if (s.painT > 0) m *= 1 + s.painBuff;
+    return m;
+  }
+  // 血の道の毎フレームの動き（修羅の上限・激昂と痛みの記憶の時間・血弾）
+  function updateBlood() {
+    if (skLv('shura')) s.hp = Math.min(s.hp, s.maxHp * SK.shura.cap);   // 修羅：HPが上限より上に戻らない
+    if (s.rageT > 0) { s.rageT -= DT; if (s.rageT <= 0) s.rageN = 0; }
+    if (s.painT > 0) s.painT -= DT;
+    s.frenzyNow = frenzyOn();
+    const lv = skLv('bloodshot');
+    if (!lv) return;
+    const p = s.player;
+    const storm = skLv('bloodstorm') && hpRatio() <= SK.bloodstorm.under;   // 鮮血の嵐：HPが半分以下の間は速く撃つ
+    s.bloodCd = (s.bloodCd == null ? SK.bloodshot.every : s.bloodCd) - DT * frenzyRate();
+    if (s.bloodCd > 0) return;
+    const cost = s.maxHp * SK.bloodshot.cost;
+    const t = nearestEnemy(p, range() * 1.3);
+    // 敵がいない・HPが少なすぎる（撃つと残りが keep より減る）ときは撃たない
+    if (!t || s.hp - cost < s.maxHp * SK.bloodshot.keep) { s.bloodCd = 0.2; return; }
+    s.bloodCd = storm ? SK.bloodstorm.every : SK.bloodshot.every;
+    s.hp -= cost; s.sinceHurt = 0;   // HPを使うと、自然な回復は最初から待ち直し
+    s.bloodFired = (s.bloodFired || 0) + 1;
+    const spear = skLv('bloodspear');
+    let power = bodyAtk() * (SK.bloodshot.power + SK.bloodshot.per * (lv - 1));
+    if (spear) power *= (1 + SK.bloodspear.per * (spear - 1)) * (s.st.evo.bloodspear ? SK.bloodspear.kiwami : 1);
+    const n = s.st.evo.bloodshot ? 2 : 1;   // 血の雨：2発ずつ
+    for (let i = 0; i < n; i++) {
+      const n0 = s.shots.length;
+      fire(p, t, 'player', 0, power, { pierce: !!spear });
+      const sh = s.shots[n0];
+      if (!sh) continue;
+      sh.blood = true; sh.bloodCost = cost / n; sh.spear = !!spear;
+      sh.size = Math.max(sh.size, spear ? 3.5 : 4.5);
+      if (spear) sh.life *= SK.bloodspear.life;
+      if (i) { const a = 0.14, c = Math.cos(a), sn = Math.sin(a), vx = sh.vx, vy = sh.vy; sh.vx = vx * c - vy * sn; sh.vy = vx * sn + vy * c; }
+    }
+    sfx('sk_snipe', 0.8);
+    ring(p.x, p.y, p.r, p.r * 2.4, 0.25, 'blood', 0, 2);
+    sparks(p.x, p.y, 'blood', 6, 160);
+  }
+  // 血しぶき：血の弾が当たった場所のまわりにダメージ
+  function bloodSplash(x, y, base, except) {
+    const lv = skLv('splatter');
+    const R = SK.splatter.radius * (s.st.evo.splatter ? SK.splatter.kiwami : 1) * s.st.area * s.zoom;
+    const dmg = base * (SK.splatter.power + SK.splatter.per * (lv - 1));
+    ring(x, y, 4, R, 0.28, 'blood', 0, 3);
+    sparks(x, y, 'blood', 10, 220);
+    for (const e of s.enemies) if (e !== except && e.hp > 0 && Math.hypot(e.x - x, e.y - y) < R + e.r) damageEnemy(e, dmg);
+  }
+
   // 射手の型：射撃・速射・狙撃・追尾弾・弾幕
   function updateShoot() {
     const p = s.player;
@@ -638,7 +713,7 @@ export function createGame() {
         bodyShot(t, power, opts);
         sfx(snipe ? 'sk_snipe' : opts.homing ? 'sk_homing' : skLv('rapid') ? 'sk_rapid' : 'sk_shoot', rand(0.95, 1.05));
         if (s.st.evo.rapid) bodyShot(t, power * BS.rapid.kiwamiPower, { ...opts, ang: BS.rapid.spread });   // 極速射：2発ずつ（2発目は弱め）
-        const speed = s.st.rate * comboMul() * (1 + BS.rapid.per * skLv('rapid'));
+        const speed = s.st.rate * comboMul() * (1 + BS.rapid.per * skLv('rapid')) * frenzyRate();
         p.shootCd = BS.shoot.interval * (snipe ? BS.snipe.slow : 1) / speed;
       }
     }
@@ -1733,6 +1808,7 @@ export function createGame() {
     const p = s.player;
     if (s.over) return;
     by('shoot', updateShoot);
+    by('blood', updateBlood);
     by('dash', updateDash);
     by('trap', updateTraps);
     s.dmgSrc = 'body';
@@ -1827,6 +1903,10 @@ export function createGame() {
   // 一番古い分身を押し出す。ラストスタンドがあれば、消えずにしばらく戦い続ける
   function evictOldest(fx = true) {
     const old = s.ghosts.shift();
+    if (old.donateCost && skLv('kin')) {
+      healPlayer(old.donateCost * (SK.kin.base + SK.kin.per * (skLv('kin') - 1)) * (s.st.evo.kin ? SK.kin.kiwami : 1));
+      ring(s.player.x, s.player.y, s.player.r, s.player.r * 2, 0.25, 'blood', 0, 2);
+    }
     // 置き土産：押し出された分身の場所に、光の罠が残る
     if (skLv('keepsake')) placeTrap(old.x, old.y, 'light', old.power * SK.keepsake.power * (1 + SK.keepsake.per * (skLv('keepsake') - 1)), old.idx, old.r, true);
     // 仕込み：押し出された分身の場所に、強い地雷
@@ -1944,6 +2024,15 @@ export function createGame() {
   //   （ぶれだけだと、外れた弾も近くのほかの敵に当たってしまい、差が出ないため）
   const aimPower = (g) => { const st = g.straight == null ? 1 : g.straight; return DM.aimMin + (DM.aimMax - DM.aimMin) * st; };
   function ghostFire(g, target, power) {
+    const n0 = s.shots.length;
+    ghostFire0(g, target, power * bloodMul(g));
+    // 赤い光：献血した分身の弾が大きくなる
+    if (skLv('redglow') && donated(g)) {
+      const k = SK.redglow.size * (1 + SK.redglow.per * (skLv('redglow') - 1)) * (s.st.evo.redglow ? SK.redglow.kiwami / SK.redglow.size : 1);
+      for (let i = n0; i < s.shots.length; i++) { s.shots[i].size *= k; s.shots[i].redglow = true; }
+    }
+  }
+  function ghostFire0(g, target, power) {
     power *= aimPower(g);
     sfx(skLv('laser') ? 'sk_laser' : skLv('shotgun') ? 'sk_shotgun' : turretOn() ? 'sk_turret' : 'shot', rand(0.92, 1.08));
     if (skLv('laser')) { fireLaser(g, target, power); return; }
@@ -2069,6 +2158,15 @@ export function createGame() {
         full: atLimit,       // フルチャージ用：上限まで描いた分身か
         age: 0, dir: 1,      // 死の砂時計用の経過時間／ターンバースト用の向き
       };
+      // 献血：HPを少し使って、この分身を強くする（血の王なら使わない）
+      if (skLv('donate') && !skLv('bloodking')) {
+        const cost = s.maxHp * SK.donate.cost * (skLv('thickblood') ? SK.thickblood.cost : 1);
+        if (s.hp - cost >= s.maxHp * SK.bloodshot.keep) {
+          s.hp -= cost; s.sinceHurt = 0; main.donated = true; main.donateCost = cost;
+          ring(main.x, main.y, 4, 30 * s.zoom, 0.3, 'blood', 0, 2);
+          sparks(s.player.x, s.player.y, 'blood', 6, 140);
+        }
+      }
       s.ghosts.push(main);
       ghostSpawnFx(main);
       logTrail(clip);
@@ -2375,12 +2473,12 @@ export function createGame() {
       p.fireCd -= DT;
       if (p.fireCd <= 0) {
         const t = nearestEnemy(p, range());
-        if (t) { fire(p, t, 'player', 0, P.power * s.st.attack); p.fireCd = P.fireInterval / (s.st.rate * comboMul()); }
+        if (t) { fire(p, t, 'player', 0, P.power * s.st.attack); p.fireCd = P.fireInterval / (s.st.rate * comboMul() * frenzyRate()); }
       }
     }
 
     const shooters = [...s.ghosts, ...s.fading, ...s.splits];
-    const rateMul = swarmMul() * turretRate();
+    const rateMul = swarmMul() * turretRate() * frenzyRate();
     if (s.ghostAttack === 'shot') {
       for (const g of shooters) {
         g.fireCd -= DT;
@@ -2512,6 +2610,15 @@ export function createGame() {
           // 賢者の石：錬金の弾が当たった場所で小さく爆発
           if (sh.stone && sh.hit.size === 1) explode(sh.x, sh.y, SK.alchemy.stone, sh.base * SK.alchemy.stonePower, 0, e);
           if (sh.gold) e.goldHit = s.time;   // 金の弾：倒したらかけら +1
+          if (sh.blood) {
+            if (skLv('splatter') && sh.hit.size === 1) bloodSplash(e.x, e.y, sh.base, e);   // 血しぶき
+            // 血の巡り：血の弾で倒すと、使ったHPが戻る
+            if (skLv('circulate') && e.hp <= 0 && sh.bloodCost) {
+              healPlayer(sh.bloodCost * (SK.circulate.base + SK.circulate.per * (skLv('circulate') - 1)) * (s.st.evo.circulate ? SK.circulate.kiwami : 1));
+              ring(s.player.x, s.player.y, s.player.r, s.player.r * 2, 0.25, 'blood', 0, 2);
+              sh.bloodCost = 0;
+            }
+          }
           // 重砲：当たった場所で爆発（最初に当たったときだけ）
           if (sh.blast && sh.hit.size === 1) {
             const lv = Math.max(1, skLv('cannon'));
@@ -2718,6 +2825,8 @@ export function createGame() {
     }
     s.hp = Math.max(0, s.hp - amount);
     s.sinceHurt = 0;
+    if (skLv('rage')) { s.rageN = Math.min(SK.rage.max, (s.rageN || 0) + 1); s.rageT = SK.rage.time; }   // 激昂
+    if (skLv('painmem')) s.painTaken = (s.painTaken || 0) + amount;   // 痛みの記憶
     sfx('hurt');
     p.inv = P.invincibleTime;
     s.shake = 9;
@@ -4535,6 +4644,14 @@ export function createGame() {
     if (s.ghostsHidden) { s.ghostsHidden = false; for (const g of s.ghosts) { ring(g.x, g.y, 4, g.r + 26, 0.4, 'ghost', g.idx, 3); flash(g.x, g.y, g.r * 2.5, 0.2, 'ghost', g.idx); } }
     s.pickups = s.pickups.filter((k) => !k.gather);   // 吸い寄せの途中のものは片づける
     s.immortalUsed = false;   // 不老不死はフェーズごとに1回
+    // 痛みの記憶：前のフェーズで受けたダメージの分、始めの少しの間、分身の攻撃力が上がる
+    if (skLv('painmem') && s.painTaken > 0) {
+      const k = s.st.evo.painmem ? SK.painmem.kiwami : 1;
+      s.painBuff = Math.min(SK.painmem.cap * k, (s.painTaken / Math.max(1, s.maxHp)) * SK.painmem.ratio * k);
+      s.painT = SK.painmem.time;
+      s.dnums.push({ x: s.player.x, y: s.player.y - s.player.r - 18 * s.zoom, text: `痛みの記憶 +${Math.round(s.painBuff * 100)}%`, kind: 'aim', t: 1.6, max: 1.6 });
+    }
+    s.painTaken = 0;
     if (skLv('keeper') && skLv('shortcut')) skSfx('shortcut');
     // 貯金：たまっていたかけらが戻ってくる
     if (s.bank >= 1) { skSfx('savings'); s.shards = Math.floor(s.bank); s.bank -= Math.floor(s.bank); }
