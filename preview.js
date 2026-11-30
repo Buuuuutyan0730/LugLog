@@ -2,19 +2,20 @@
 // ゲームの計算は止めたまま、作り物の状態を描画と画面表示に渡すだけ。
 // 仕組みをつなぐときは、ここで作っている形（e.status・state.boss・カードの中身）を game.js が作るようにする。
 
-import { BOOSTS, CURSES } from './talents.js?v=20261129132131';
-import { CONFIG } from './config.js?v=20261129132131';
-import { SKILL_ROADS } from './skilldefs.js?v=20261129132131';
-import { createScreens, SCREEN_TABS, SOUND_TABS, LIVE_BG, ITEM_TABS } from './screens.js?v=20261129132131';
-import { GACHA_POOL } from './skins.js?v=20261129132131';
-import { createGame } from './game.js?v=20261129132131';
-import { TUTO_STEPS, TUTO_INTRO } from './tutorial.js?v=20261129132131';
-import { createGachaFx } from './gachafx.js?v=20261129132131';
-import { createEndingFx, sampleTrails } from './endingfx.js?v=20261129132131';
-import { createEventFx } from './eventfx.js?v=20261129132131';
-import { createEventUI } from './eventui.js?v=20261129132131';
-import { playBgm, bgmNow } from './bgm.js?v=20261129132131';
-import { EVENTS } from './events.js?v=20261129132131';
+import { BOOSTS, CURSES } from './talents.js?v=20261130161302';
+import { CONFIG } from './config.js?v=20261130161302';
+import { SKILL_ROADS } from './skilldefs.js?v=20261130161302';
+import { NEW_SKILL_ROADS, NEW_SKILL_DESC } from './newskills.js?v=20261130161302';
+import { createScreens, SCREEN_TABS, SOUND_TABS, LIVE_BG, ITEM_TABS } from './screens.js?v=20261130161302';
+import { GACHA_POOL } from './skins.js?v=20261130161302';
+import { createGame } from './game.js?v=20261130161302';
+import { TUTO_STEPS, TUTO_INTRO } from './tutorial.js?v=20261130161302';
+import { createGachaFx } from './gachafx.js?v=20261130161302';
+import { createEndingFx, sampleTrails } from './endingfx.js?v=20261130161302';
+import { createEventFx } from './eventfx.js?v=20261130161302';
+import { createEventUI } from './eventui.js?v=20261130161302';
+import { playBgm, bgmNow } from './bgm.js?v=20261130161302';
+import { EVENTS } from './events.js?v=20261130161302';
 
 const W = 360, H = 532;
 const rOf = (hp) => 2.2 * Math.sqrt(hp); // 半径＝2.2×√体力
@@ -619,6 +620,17 @@ function buildTrapForms() {
   return formScene({ trapCells, labels });
 }
 
+// 新しい7系統のカード見本（系統ごとに、入口・型1の目覚め・型1の奥義の3枚）
+const NEW_CARD_SETS = Object.fromEntries(NEW_SKILL_ROADS.map((r) => {
+  const pick = [r.skills[0], r.skills[1], r.skills[5]];
+  const rar = { 入口: 'normal', 目覚め: 'rare', 奥義: 'super' };
+  return ['nc_' + r.id, {
+    title: 'NEW ROAD', sub: `新しい系統：${r.name}（入口・目覚め・奥義）`,
+    cards: pick.map((k) => ({ kind: 'skill', sub: k.kind, road: r.name, color: 'ghost', icon: 'sk_' + k.id, rarity: rar[k.kind],
+      name: k.name, ...(k.kind === '奥義' ? { max: 1 } : { lv: 0, gain: 1, max: 5 }), desc: NEW_SKILL_DESC[k.id] || '' })),
+  }];
+}));
+
 // カードの見本
 const CARD_SETS = {
   bodycards: {
@@ -802,10 +814,10 @@ const OUGI_FX = [
 const OUGI_EVERY = 3.5;   // 見本では、この秒数ごとに発動させる
 
 export const CATS = [
-  { id: 'card', label: 'カード', tabs: [['rarity', 'レア度'], ['mythic', 'ミシック'], ['curse', 'カース'], ['ghostcards', '巨像'], ['swarmcards', '群体1'], ['swarmcards2', '群体2'], ['turretcards', '砲台1'], ['turretcards2', '砲台2'], ['guardcards', '守護1'], ['guardcards2', '守護2'], ['bodycards', '本体1'], ['bodycards2', '本体2']] },
+  { id: 'card', label: 'カード', tabs: [['rarity', 'レア度'], ['mythic', 'ミシック'], ['curse', 'カース'], ['ghostcards', '巨像'], ['swarmcards', '群体1'], ['swarmcards2', '群体2'], ['turretcards', '砲台1'], ['turretcards2', '砲台2'], ['guardcards', '守護1'], ['guardcards2', '守護2'], ['bodycards', '本体1'], ['bodycards2', '本体2'], ...NEW_SKILL_ROADS.map((r) => ['nc_' + r.id, '新：' + r.name])] },
   { id: 'screens', label: '画面づくり', tabs: SCREEN_TABS },
   { id: 'sound', label: '音', tabs: SOUND_TABS },
-  { id: 'ui', label: '画面', tabs: [['owned', '取得一覧'], ['icons', 'アイコン']] },
+  { id: 'ui', label: '画面', tabs: [['owned', '取得一覧'], ['icons', 'アイコン'], ['newicons', '新スキル']] },
   { id: 'enemy', label: '敵', tabs: [['enemies', '種類'], ['battle', '状態']] },
   { id: 'boss', label: 'ボス', tabs: [['bcore', 'コア'], ['bhunter', 'ハンター'], ['btwin', '双子'], ['bclock', '時計'], ['bclockstop', '時間停止'], ['bshade', '影'], ['bcomet', '彗星'], ['bmirage', '蜃気楼'], ['beclipse', '日蝕'], ['babyss', '深淵'], ['bshuhitsu', '終筆'], ['bshuhitsu3', '終筆の段階'], ['belite', '中ボス']] },
   { id: 'body', label: '本体', tabs: [['bodyforms', '本体の形'], ['orbitforms', '衛星'], ['harvestforms', '収穫']] },
@@ -962,8 +974,9 @@ export function createPreview(hud) {
     else if (id === 'ghostcards') hud.showSample(CARD_SETS.ghostroad.title, CARD_SETS.ghostroad.sub, CARD_SETS.ghostroad.cards);
     else if (id === 'owned') { hud.hideSample(); hud.showOwnedSample(OWNED); }
     else if (id === 'icons') { hud.hideSample(); hud.showIconSample(BOOSTS, CURSES, SKILL_ROADS); }
+    else if (id === 'newicons') { hud.hideSample(); hud.showIconSample([], [], NEW_SKILL_ROADS); }
     else {
-      const set = CARD_SETS[id];
+      const set = CARD_SETS[id] || NEW_CARD_SETS[id];
       hud.showSample(set.title, set.sub, set.cards);
     }
     marks.attachDom(id);

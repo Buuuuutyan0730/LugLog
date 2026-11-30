@@ -1,9 +1,9 @@
 // 画面上の表示（HTML部分）を状態に合わせて書き換える担当
 
-import { ghostColor } from './theme.js?v=20261129132131';
-import { choiceView, ownedViews } from './talents.js?v=20261129132131';
-import { iconSvg, snapIcons } from './icons.js?v=20261129132131';
-import { drawComet, COMET_HUES } from './events.js?v=20261129132131';
+import { ghostColor } from './theme.js?v=20261130161302';
+import { choiceView, ownedViews } from './talents.js?v=20261130161302';
+import { iconSvg, snapIcons } from './icons.js?v=20261130161302';
+import { drawComet, COMET_HUES } from './events.js?v=20261130161302';
 
 const $ = (id) => document.getElementById(id);
 
@@ -335,8 +335,8 @@ export function createHud() {
     const cell = (icon, name, color) => `<div class="icon-cell"><div class="owned-tile tc-${color}">${iconSvg(icon)}</div><span class="icon-name">${name}</span></div>`;
     const group = (title, items) => `<div class="icon-group">${title}（${items.length}）</div><div class="icon-grid">${items.join('')}</div>`;
     el.ownedBody.innerHTML =
-      group('ブースト', boosts.map((d) => cell(d.id, d.name, 'boost')))
-      + group('カース', curses.map((d) => cell(d.id, d.name, 'curse')))
+      (boosts.length ? group('ブースト', boosts.map((d) => cell(d.id, d.name, 'boost'))) : '')
+      + (curses.length ? group('カース', curses.map((d) => cell(d.id, d.name, 'curse'))) : '')
       + roads.map((r) => group(r.name, r.skills.map((k) => cell(`sk_${k.id}`, k.name, 'ghost')))).join('');
     el.owned.classList.add('open');
     el.owned.setAttribute('aria-hidden', 'false');
