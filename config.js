@@ -48,6 +48,7 @@ export const CONFIG = {
     ghostSpeed: { label: '分身の速さ', min: 40, max: 600, step: 10, value: 150, unit: '' },
     moveSpeed: { label: '移動速度の上限', min: 200, max: 2000, step: 10, value: 400, unit: '' },   // 本体の最高速度（450→380→400）（1秒に動ける距離）。動きに関わるスキルの基準
     sensitivity: { label: '指の感度（相対のとき）', min: 0.6, max: 2.5, step: 0.1, value: 1.0, unit: 'x' },   // 指を動かした量の何倍、本体が動くか（1.2は高すぎたので1.0に戻した）
+    dragLead: { label: 'ドラッグで本体が指から遅れてよい長さ', min: 0.05, max: 1, step: 0.05, value: 0.3, unit: 's' },   // 最高速度で何秒ぶんまで遅れを残すか。これより遅れた分は捨てる（指を止めたあと本体が走り続けない）
     touchOffset: { label: '指からのずらし（追従のとき）', min: 0, max: 100, step: 5, value: 45, unit: '' },
     contactDamage: { label: '敵に触れた時のダメージ', min: 5, max: 50, step: 5, value: 20, unit: '' },
     regenDelay: { label: '回復が始まるまで', min: 0.5, max: 8, step: 0.5, value: 3, unit: 's' },

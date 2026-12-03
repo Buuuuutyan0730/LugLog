@@ -1,11 +1,11 @@
 // ゲームの計算・動き担当。画面（canvas や HTML）には一切触れない。
 // 計算は 1秒に60回の一定の刻みで進める（分身の再現がズレないようにするため）
 
-import { CONFIG } from './config.js?v=20261130183003';
-import { spawnPop, stepParticle } from './pops.js?v=20261130183003';
-import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261130183003';
-import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261130183003';
-import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261130183003';
+import { CONFIG } from './config.js?v=20261203155136';
+import { spawnPop, stepParticle } from './pops.js?v=20261203155136';
+import { BOOST_BY_ID, CURSE_BY_ID, stacksOf, completionsOf, rollChoices, takeChoice, cursePool, RARITIES } from './talents.js?v=20261203155136';
+import { SKILL_BY_ID, SKILL_MAX } from './skilldefs.js?v=20261203155136';
+import { EVENTS as EVENT_LIST, COMET_HUES as EVENT_HUES } from './events.js?v=20261203155136';
 
 export const DT = 1 / 60;
 const T = CONFIG.tuning;
@@ -534,17 +534,14 @@ export function createGame() {
         p.ty = input.pointer.y - (input.isTouch ? T.touchOffset.value * s.zoom : 0);
       }
     } else {
-      // ドラッグ：指を動かした分だけ、本体も動く（最高速を超えた分も捨てずにためて、あとから追いつく）
-      //   前は最高速を超えた分を捨てていたため、指を速く動かすほど指との位置がずれていった
+      // ドラッグ：指を動かした分だけ、本体も動く。指を止めたら本体も止まる（押さえているだけで進み続けることはない）
+      //   指が最高速度より速く動いた分は、少しだけ（dragLead 秒ぶん）残して追いつく。それより遅れた分は捨てる
+      //   （全部残すと、指を止めたあとも本体が走り続け、勝手に動いた・飛んだように見えていた）
       p.tx += input.dx * T.sensitivity.value;
       p.ty += input.dy * T.sensitivity.value;
-      // 押さえ続けて進む：指を動かしてから止めて押さえていると、その向きへ最高速度で進み続ける（input.js）
-      if (input.holdX || input.holdY) {
-        const max = T.moveSpeed.value * s.zoom * Math.min(s.st.curse.chain ? 0.5 : 1, p.drawMode ? DM.speed : 1);
-        // 行き先が本体より先に行きすぎないように（離したときに飛んでいかない）
-        const ahead = Math.hypot(p.tx - p.x, p.ty - p.y);
-        if (ahead < max * 0.1) { p.tx += input.holdX * max * DT; p.ty += input.holdY * max * DT; }
-      }
+      const max = T.moveSpeed.value * s.zoom * Math.min(s.st.curse.chain ? 0.5 : 1, p.drawMode ? DM.speed : 1) * potionMul('spd') * guardSpeed();
+      const lx = p.tx - p.x, ly = p.ty - p.y, lead = Math.hypot(lx, ly), cap = max * T.dragLead.value;
+      if (lead > cap) { p.tx = p.x + lx / lead * cap; p.ty = p.y + ly / lead * cap; }
     }
     const m = p.r + 2;
     p.tx = clamp(p.tx, m, s.world.w - m);
